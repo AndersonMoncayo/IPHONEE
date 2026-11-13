@@ -379,7 +379,7 @@ class FaceSwapEngine:
         self._frame_n += 1
         self._tracker.configure(ttl_frames=cfg.get("faceswap_ttl_frames", 6),
                                 min_cutoff=cfg.get("faceswap_smooth_min_cutoff", 1.5),
-                                beta=cfg.get("faceswap_smooth_beta", 6.0),
+                                beta=cfg.get("faceswap_smooth_beta", 15.0),
                                 smooth=cfg.get("faceswap_smooth", True))
         try:
             t0 = time.perf_counter()
@@ -396,6 +396,17 @@ class FaceSwapEngine:
             self.telemetry.gauge("ioc_px", ioc)
             self.telemetry.gauge("upscale", ioc / float(np.linalg.norm(tpl[1] - tpl[0])))
 
+            # Proteccion de perfil / angulo extremo: atenuacion progresiva si yaw > 45 deg
+            eye_l, eye_r, nose = kps[0], kps[1], kps[2]
+            eye_dist = float(np.linalg.norm(eye_r - eye_l))
+            yaw_opacity = 1.0
+            if eye_dist > 1.0:
+                eye_vec = (eye_r - eye_l) / eye_dist
+                t_proj = float(np.dot(nose - eye_l, eye_vec)) / eye_dist
+                yaw_factor = abs(t_proj - 0.5) * 2.0  # 0.0 frontal, 1.0 perfil total
+                if yaw_factor > 0.55:
+                    yaw_opacity = max(0.0, min(1.0, (0.75 - yaw_factor) / 0.20))
+
             occl = None
             occ_path = cfg.get("faceswap_occluder_path", "")
             if cfg.get("faceswap_occlusion_protection", False) and occ_path:
@@ -407,7 +418,12 @@ class FaceSwapEngine:
                     occl = occ.keep_mask(occ_crop)
                     if occl.shape[0] != size:
                         occl = cv2.resize(occl, (size, size), interpolation=cv2.INTER_AREA)
-            mouth = self._mouth(size) if cfg.get("faceswap_preserve_mouth", False) else None
+
+            mouth = None
+            if cfg.get("faceswap_preserve_mouth", False):
+                kps_aligned = cv2.transform(kps.reshape(1, 5, 2), m)[0]
+                mouth = build_mouth_keep(size, mouth_kps=kps_aligned[3:5])
+
             alpha = compose_alpha(self._face_alpha(size, float(cfg.get("faceswap_edge_taper", 0.06))), mouth, occl,
                                   float(cfg.get("faceswap_mouth_strength", 0.9)))
             t2 = time.perf_counter()
@@ -436,8 +452,9 @@ class FaceSwapEngine:
             _, bgr_fake, rid = res
 
             interp = cv2.INTER_CUBIC if cfg.get("faceswap_interp", "linear") == "cubic" else cv2.INTER_LINEAR
+            effective_opacity = float(cfg.get("faceswap_similarity", 1.0)) * yaw_opacity
             out = paste_back(frame_bgr, bgr_fake, m, alpha,
-                             opacity=float(cfg.get("faceswap_similarity", 1.0)), interp=interp)
+                             opacity=effective_opacity, interp=interp)
             t3 = time.perf_counter()
             self.telemetry.stage("detect", (t1 - t0) * 1000.0)
             self.telemetry.stage("mask", (t2 - t1) * 1000.0)

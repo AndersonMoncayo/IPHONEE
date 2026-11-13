@@ -2225,9 +2225,7 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
             while not power_stop.is_set() and not stop_event.is_set():
                 try:
                     ld_sys = await create_using_usbmux(serial=dev_serial)
-                    ld_disp = await create_using_usbmux(serial=dev_serial)
                     pa_sys = PowerAssertionService(ld_sys)
-                    pa_disp = PowerAssertionService(ld_disp)
                     async with pa_sys.create_power_assertion(
                         "PreventUserIdleSystemSleep",
                         "iPhoneCam System KeepAwake",
@@ -2235,15 +2233,8 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                         details="Prevent iOS system sleep during camera stream",
                     ):
                         LOG.info("PowerAssertion 'PreventUserIdleSystemSleep' activa para %s", dev_serial)
-                        async with pa_disp.create_power_assertion(
-                            "PreventUserIdleDisplaySleep",
-                            "iPhoneCam Display KeepAwake",
-                            timeout=300.0,
-                            details="Prevent iOS display sleep during camera stream",
-                        ):
-                            LOG.info("PowerAssertion 'PreventUserIdleDisplaySleep' activa para %s", dev_serial)
-                            while not power_stop.is_set() and not stop_event.is_set():
-                                await asyncio.sleep(5.0)
+                        while not power_stop.is_set() and not stop_event.is_set():
+                            await asyncio.sleep(5.0)
                 except Exception as pa_err:
                     LOG.debug("PowerAssertion reintento: %s", pa_err)
                     if not power_stop.is_set() and not stop_event.is_set():

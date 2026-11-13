@@ -213,20 +213,26 @@ def build_face_alpha(size: int = 128, radius: float = 0.44, blur: float = 0.242,
 
 
 def build_mouth_keep(size: int = 128, width_scale: float = 1.45, height_ratio: float = 0.72,
-                     feather: float = 0.045) -> np.ndarray:
+                     feather: float = 0.045, mouth_kps: Optional[np.ndarray] = None) -> np.ndarray:
     """Mascara float32 [0,1] en espacio alineado: 1 = conservar la boca REAL.
 
-    En espacio alineado la boca esta siempre en el mismo sitio (plantilla), asi
-    que es una elipse fija que se deforma con la misma matriz M del pegado.
+    Si se pasan `mouth_kps` (2 puntos [ml, mr] proyectados en el espacio alineado),
+    la elipse sigue dinamicamente la posicion y angulo de la boca real del usuario,
+    evitando que se desplace a la mejilla cuando se gira la cabeza o se abre la mandibula.
     """
-    tpl = aligned_template(size)
-    ml, mr = tpl[3], tpl[4]
+    if mouth_kps is not None and len(mouth_kps) >= 2:
+        ml = np.asarray(mouth_kps[0], dtype=np.float32)
+        mr = np.asarray(mouth_kps[1], dtype=np.float32)
+    else:
+        tpl = aligned_template(size)
+        ml, mr = tpl[3], tpl[4]
     cx, cy = (ml + mr) / 2.0
     half_w = float(np.linalg.norm(mr - ml)) * width_scale / 2.0
     half_h = half_w * height_ratio
+    angle = float(np.degrees(np.arctan2(mr[1] - ml[1], mr[0] - ml[0])))
     mask = np.zeros((size, size), np.uint8)
-    cv2.ellipse(mask, (int(round(cx)), int(round(cy))), (int(half_w), int(half_h)),
-                0, 0, 360, 255, -1)
+    cv2.ellipse(mask, (int(round(cx)), int(round(cy))), (int(max(half_w, 4.0)), int(max(half_h, 3.0))),
+                angle, 0, 360, 255, -1)
     sig = max(size * feather, 0.5)
     k = int(sig * 6) | 1
     mask = cv2.GaussianBlur(mask, (k, k), sig)
