@@ -2140,7 +2140,8 @@ async def try_connect_usb_device(
                 except Exception:
                     pass
             else:
-                raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar") from exc
+                LOG.debug("DVT launch fallo (%s), intentando puertos directos...", exc)
+                break
 
     if launched:
         if state is not None:
@@ -2643,26 +2644,13 @@ def parse_args() -> argparse.Namespace:
 
 
 def teardown_ios_device(serial: Optional[str] = None, timeout_s: float = 2.5) -> None:
-    """Termina la aplicacion de camara en el iPhone y bloquea la pantalla al cerrar para ahorrar bateria."""
+    """Bloquea la pantalla del iPhone al cerrar para cero consumo de bateria manteniendo el daemon USB listo."""
     async def _async_teardown():
         try:
             ld = await create_using_usbmux(serial=serial)
-            # 1. Finalizar procesos de camara iOS via DVT ProcessControl
-            try:
-                async with DvtProvider(ld) as dvt:
-                    async with ProcessControl(dvt) as pc:
-                        for bundle_id in ("iriun.usb.webcam", "com.moncayo.iPhoneStudioCam"):
-                            try:
-                                pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
-                                if pid and pid > 0:
-                                    LOG.info("Cerrando app %s (pid=%d) en iPhone...", bundle_id, pid)
-                                    await pc.kill(pid)
-                            except Exception as kill_err:
-                                LOG.debug("No se pudo matar %s: %s", bundle_id, kill_err)
-            except Exception as dvt_err:
-                LOG.debug("DVT teardown aviso: %s", dvt_err)
-
-            # 2. Bloquear pantalla y suspender para conservar 100% bateria
+            # Bloquear pantalla y suspender para conservar 100% bateria sin matar el proceso iriun.usb.webcam.
+            # Al mantener el proceso residente en reposo, el puerto 4699 permanece registrado en usbmux,
+            # permitiendo que la proxima vez que se abra el .exe acceda 'de un solo' incluso con la pantalla apagada.
             try:
                 async with NotificationProxyService(ld) as np:
                     LOG.info("Bloqueando pantalla de iPhone (com.apple.springboard.lock)...")
@@ -2674,7 +2662,7 @@ def teardown_ios_device(serial: Optional[str] = None, timeout_s: float = 2.5) ->
 
     try:
         asyncio.run(asyncio.wait_for(_async_teardown(), timeout=timeout_s))
-        LOG.info("iPhone liberado: app cerrada y pantalla bloqueada con exito.")
+        LOG.info("iPhone liberado: pantalla bloqueada con exito.")
     except Exception as exc:
         LOG.debug("Teardown iOS finalizo con: %s", exc)
 
