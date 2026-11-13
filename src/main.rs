@@ -85,11 +85,8 @@ fn main() {
 
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version" || a == "-v") {
-        unsafe { AttachConsole(ATTACH_PARENT_PROCESS); }
-        println!("iPhone Studio Camera v2.0.0");
-        println!("{}", SIGNATURE);
-        println!("{}", COPYRIGHT);
-        println!("Author: {}", AUTHOR);
+        let info = format!("iPhone Studio Camera v2.0.0\n{}\n{}\nLead Architect: {}", SIGNATURE, COPYRIGHT, AUTHOR);
+        show_error("iPhone Studio Camera • by Moncayo", &info);
         std::process::exit(0);
     }
     let is_cli = args.iter().any(|a| a == "--self-test" || a == "--help" || a == "-h");
