@@ -2213,28 +2213,26 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
         async def _run_pa():
             while not power_stop.is_set() and not stop_event.is_set():
                 try:
-                    ld_p = await create_using_usbmux(serial=dev_serial)
-                    pa = PowerAssertionService(ld_p)
-                    async with pa.create_power_assertion(
+                    ld_sys = await create_using_usbmux(serial=dev_serial)
+                    ld_disp = await create_using_usbmux(serial=dev_serial)
+                    pa_sys = PowerAssertionService(ld_sys)
+                    pa_disp = PowerAssertionService(ld_disp)
+                    async with pa_sys.create_power_assertion(
                         "PreventUserIdleSystemSleep",
-                        "iPhoneCam KeepAwake",
+                        "iPhoneCam System KeepAwake",
                         timeout=300.0,
-                        details="Prevent iOS sleep during camera stream",
+                        details="Prevent iOS system sleep during camera stream",
                     ):
                         LOG.info("PowerAssertion 'PreventUserIdleSystemSleep' activa para %s", dev_serial)
-                        try:
-                            async with pa.create_power_assertion(
-                                "PreventUserIdleDisplaySleep",
-                                "iPhoneCam Display KeepAwake",
-                                timeout=300.0,
-                                details="Prevent iOS display sleep during camera stream",
-                            ):
-                                LOG.info("PowerAssertion 'PreventUserIdleDisplaySleep' activa para %s", dev_serial)
-                                while not power_stop.is_set() and not stop_event.is_set():
-                                    await asyncio.sleep(30.0)
-                        except Exception:
+                        async with pa_disp.create_power_assertion(
+                            "PreventUserIdleDisplaySleep",
+                            "iPhoneCam Display KeepAwake",
+                            timeout=300.0,
+                            details="Prevent iOS display sleep during camera stream",
+                        ):
+                            LOG.info("PowerAssertion 'PreventUserIdleDisplaySleep' activa para %s", dev_serial)
                             while not power_stop.is_set() and not stop_event.is_set():
-                                await asyncio.sleep(30.0)
+                                await asyncio.sleep(5.0)
                 except Exception as pa_err:
                     LOG.debug("PowerAssertion reintento: %s", pa_err)
                     if not power_stop.is_set() and not stop_event.is_set():
