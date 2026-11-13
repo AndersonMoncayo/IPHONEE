@@ -1345,7 +1345,7 @@ def run_studio_gui(
     row_thumb = tk.Frame(c_df_identity, bg=BG_CARD)
     row_thumb.pack(fill="x", padx=14, pady=(2, 8))
 
-    canvas_thumb = tk.Canvas(row_thumb, width=80, height=80, bg=BG_WELL, bd=0, highlightthickness=1, highlightbackground=BORDER)
+    canvas_thumb = tk.Canvas(row_thumb, width=80, height=80, bg=BG_WELL, bd=0, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
     canvas_thumb.pack(side="left")
     thumb_photo_ref: list[Any] = [None]
 

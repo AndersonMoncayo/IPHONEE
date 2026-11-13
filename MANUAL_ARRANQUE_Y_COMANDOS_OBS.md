@@ -75,6 +75,7 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Recuadro verde solido en OBS** con *Iriun Webcam* | El driver DirectShow esperaba cuadros en `Global\242C35CFE1974E5AB3C65625F6B417DD` y el motor solo publicaba en `OBSVirtualCamVideo`. | Implementado `IriunDirectShowSink` con doble buffering YUY2/RGB y senalizacion de evento en `webcam_core.py`. |
 | **Error modal "El motor finalizo con codigo 1"** | Falta de atributo `@property def is_muted` en `StudioAudioEngine` al acceder a la interfaz grafica. | Incorporado `is_muted` en `webcam_core.py` y lectura protegida en `studio_ui.py`. |
 | **Aviso de bloqueo o desconexion en iPhone** | Suspencion automatica de pantalla del iPhone durante la sesion. | Implementada asercion de energia USB `PreventUserIdleSystemSleep` para mantener activo el telefono. |
+| **Error modal "El motor finalizo con codigo 1" al iniciar interfaz** | Referencia `BORDER` inexistente en el borde de miniatura de `canvas_thumb`. | Corregido a la constante de paleta `BORDER_SUBTLE` en `studio_ui.py`. |
 
 ---
 
