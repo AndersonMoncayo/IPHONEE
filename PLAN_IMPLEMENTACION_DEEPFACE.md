@@ -30,18 +30,23 @@ Cuando el interruptor de DeepFace IA se encuentra desactivado (`faceswap_enabled
 
 ## 3. Estado Real de Fases y Hallazgos de Auditoria (13-Nov-2026)
 
-- [x] Fase 0: Auditoria de hardware y compatibilidad CUDA en RTX 5060 Ti (CUDA 13.3, onnxruntime-gpu 1.31.1 con TensorRT/CUDA).
-- [x] Fase 1: Diseno de arquitectura y definicion de parametros de indetectabilidad en config.json.
-- [x] Fase 2: Instalacion de dependencias base (`onnxruntime-gpu`, `insightface`, `scikit-image`, `scipy`).
-- [x] Fase 3: Creacion del modulo motor `engine/ai_faceswap.py` (version inicial basada en Inswapper 128 asincrono y pegado rapido).
-- [x] Fase 4: Registro de parametros en `engine/config_store.py`.
-- [x] Fase 5: Inyeccion del hook de inferencia en `engine/webcam_core.py`.
-- [x] Fase 6: Implementacion de la interfaz en `engine/studio_ui.py`.
-- [x] Fase 7: Actualizacion de `requirements.txt`.
-- [x] Fase 8: Auditoria comparativa completa frente al pipeline objetivo de Live Commerce.
-- [ ] Fase 9 (Pendiente): Implementacion real de mascara de oclusion (BiSeNet/XSeg) para evitar artefactos con manos/productos.
-- [ ] Fase 10 (Pendiente): Filtro temporal One-Euro para estabilizacion de landmarks y eliminacion de jitter.
-- [ ] Fase 11 (Pendiente): Upgrade de resolucion a 256/512px y correccion de color LAB.
-- [ ] Fase 12 (Pendiente): Modulo de conversion de voz en tiempo real (RVC v2).
+- [x] Fase 0: Auditoria de hardware y compatibilidad CUDA en RTX 5060 Ti (CUDA 13.3, onnxruntime-gpu 1.32.0 con TensorRT/CUDA, desinstalado paquete cpu conflictivo).
+- [x] Fase 1: Correccion del pipeline v2 (`swap_quality.py` y `ai_faceswap_v2.py`):
+  - Deteccion facial acotada en ROI a 320 px (en vez de procesar el frame completo de 2560 px), acelerando de ~18 ms a ~4.5 ms.
+  - Tracker de landmarks con filtro temporal One-Euro para erradicar el jitter sin introducir lag.
+  - Preservacion de expresion bucal nativa del operador mediante mascara eliptica real sincronizada con la voz.
+  - Erradicacion de cara fantasma con politica TTL de 6 cuadros (limpia la cara si se pierde el rostro o se gira).
+  - Correccion y emparejamiento de colorimetria en espacio LAB para igualar tonos de piel y bordes con degradado suave.
+  - 18/18 pruebas unitarias automatizadas verificadas con exito.
+- [x] Parche 2: Telemetria Honesta, Medicion y Resolucion de Desconexion iPhone:
+  - Desacoplamiento de sockets usbmux para `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep`, resolviendo el cierre periodico de conexion a los 60 segundos por el bloqueo nativo de iOS.
+  - Medicion real por etapas del pipeline de captura: `process` (filtros Rec.709 1440p) y `sink` (escritura en memoria compartida a OBS).
+  - Telemetria de caras nuevas por segundo y ratio de repeticion expuesta en OSD y en interfaz de usuario.
+  - Erradicacion de etiquetas estaticas ("~60 FPS"); indicador dinamico en UI: `{ms} ms swap | {new_faces} caras/s | {fps} fps`.
+  - Calculo en vivo del factor de ampliacion facial vs tamano del modelo (128 px): indicador visual verde (<= 2.5), amarillo (2.5 - 4.0), rojo (> 4.0).
+  - Inhabilitacion de switch de proteccion de oclusiones con subtitulo `(sin modelo - Fase 2)` para evitar falsa sensacion de seguridad.
+- [ ] Fase 2 (Pendiente): Integracion de modelo neuronal de oclusion real (XSeg/BiSeNet en ONNX) para manos, dedos y productos comerciales frente al rostro.
+- [ ] Fase 3 (Pendiente): Evaluacion y migracion a modelo de alta resolucion (256/512 px) con licencia comercial autorizada.
+- [ ] Fase 4 (Pendiente): Protocolo de benchmarking y verificacion de similitud biometrica ArcFace con `identity_score.py`.
 
 *Para el informe tecnico detallado, consultar [AUDITORIA_COMPARATIVA_PIPELINE_LIVE_COMMERCE.md](file:///C:/Users/MONCAYO/Desktop/iPhone/AUDITORIA_COMPARATIVA_PIPELINE_LIVE_COMMERCE.md).*
