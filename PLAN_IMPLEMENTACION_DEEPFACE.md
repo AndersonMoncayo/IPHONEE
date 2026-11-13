@@ -47,10 +47,14 @@ Cuando el interruptor de DeepFace IA se encuentra desactivado (`faceswap_enabled
   - Inhabilitacion de switch de proteccion de oclusiones con subtitulo `(sin modelo - Fase 2)` para evitar falsa sensacion de seguridad.
 - [x] Parche 3: Erradicacion de Deformacion Facial y Letrero Blanco iOS:
   - Eliminacion de la mascara estatica de boca en espacio de plantilla (`build_mouth_keep` fijo en 56,92) que provocaba deformacion grotesca al girar la cabeza o abrir la boca; desactivada por defecto para que Inswapper sintetice labios y articulacion continua.
+  - Correccion de valor por defecto de `faceswap_preserve_mouth` a `False` en `studio_ui.py` y `config.json`.
+  - Correccion de factor de zoom de sensor: restablecido `hw_zoom` a 1.0 (se encontraba en 4.0x provocando ampliacion extrema x4.6 sobre el sensor a 1440p).
   - Soporte de boca dinamica orientada por landmarks reales `kps_aligned[3:5]` en caso de activacion manual.
   - Proteccion de angulo extremo / perfil (Yaw Roll-off): atenuacion progresiva de la opacidad cuando la asimetria ocular-nasal supera 45-50 grados (yaw_factor > 0.55), evitando deformaciones aberrantes en tomas laterales.
   - Aceleracion de seguimiento One-Euro (`beta=15.0`) para erradicar el arrastre / lag temporal de landmarks durante movimientos rapidos de cabeza.
   - Diagnostico y solucion definitiva de desconexion a los 60s: iOS lockdown rechaza `PreventUserIdleDisplaySleep` (`InvalidRequest`), requiriendo configurar Bloqueo Automatico en 'Nunca' en el dispositivo.
+  - Verificacion de ciclo de vida del iPhone: confirmadas rutinas activas de auto-arranque (`dvt.launch`) y apagado/bloqueo de pantalla (`com.apple.springboard.lock`).
+  - Diagnostico de ventana emergente del launcher Rust (Codigo de salida 1): ocurre si la instancia previa es finalizada por `taskkill` o cierre forzado, mientras `session.log` culmina limpiamente.
 - [ ] Fase 2 (Pendiente): Integracion de modelo neuronal de oclusion real (XSeg/BiSeNet en ONNX) para manos, dedos y productos comerciales frente al rostro.
 - [ ] Fase 3 (Pendiente): Evaluacion y migracion a modelo de alta resolucion (256/512 px) con licencia comercial autorizada.
 - [ ] Fase 4 (Pendiente): Protocolo de benchmarking y verificacion de similitud biometrica ArcFace con `identity_score.py`.
