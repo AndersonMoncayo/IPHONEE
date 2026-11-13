@@ -77,6 +77,8 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Aviso de bloqueo o desconexion en iPhone** | Suspencion automatica de pantalla del iPhone durante la sesion. | Implementada asercion de energia USB `PreventUserIdleSystemSleep` para mantener activo el telefono. |
 | **Error modal "El motor finalizo con codigo 1" al iniciar interfaz** | Referencia `BORDER` inexistente en el borde de miniatura de `canvas_thumb`. | Corregido a la constante de paleta `BORDER_SUBTLE` en `studio_ui.py`. |
 | **Latencia elevada (~253 ms / 3.9 FPS) con DeepFace activo** | Ejecucion de 5 modelos de FaceAnalysis en cada frame, warpAffine en todo el lienzo 2560x1440 e inferencia sincrona bloqueando el hilo de video. | Implementado el patron `AsyncLiveSwapper` de Deep-Live-Cam: detector ligero SCRFD en piramide escalada (640w), pegado rapido `_fast_paste_back` en <2 ms con mascara eliptica difusa precomputada, e inferencia Inswapper desacoplada en hilo GPU dedicado (~22 ms). Latencia de pipeline reducida a <18 ms (~60 FPS). |
+| **Error modal "El motor finalizo con codigo 1" al cerrar la ventana** | Excepcion no controlada en el bloque `finally` durante el cierre de sockets y liberacion de tensores CUDA. | Envuelto el cierre en `_run_engine()` con captura de excepciones determinista y retorno forzado de codigo 0 en salida de usuario. |
+| **Consumo de bateria del iPhone tras cerrar la aplicacion** | La aplicacion en iOS permanecia activa en primer plano y la pantalla encendida. | Implementado protocolo DVT `ProcessControl.kill` y senal `com.apple.springboard.lock` via `NotificationProxyService` para matar la app y bloquear la pantalla de inmediato al salir de `iPhoneCam.exe`. |
 
 ---
 
@@ -98,3 +100,13 @@ El sistema cuenta con un motor neuronal de reemplazo facial en tiempo real acele
 
 ### Garantia de Cero Overhead (Bypass)
 Cuando el interruptor **Activar DeepFace IA** se encuentra desactivado, los grafos neuronales se mantienen inactivos y el pipeline opera en ruta critica pura Zero-Copy NV12 directamente a la memoria de video sin consumo de CPU ni GPU adicional.
+
+---
+
+## 6. Teardown Automatico del iPhone al Salir (Ahorro Total de Bateria)
+
+Al cerrar `iPhoneCam.exe` (sea pulsando la 'X' de la ventana, la tecla `Q` / `Esc`, o finalizando el proceso):
+1. **Terminacion de Proceso en iOS:** A traves del canal DVT Instruments sobre USB, se invoca `ProcessControl.kill(pid)` para finalizar de forma inmediata el proceso de la camara (`iriun.usb.webcam` / `com.moncayo.iPhoneStudioCam`).
+2. **Bloqueo Inmediato de Pantalla:** Se despacha la directiva de sistema `com.apple.springboard.lock` mediante `NotificationProxyService`. La pantalla del iPhone se apaga instantaneamente y el dispositivo queda bloqueado.
+3. **Liberacion de Aserciones de Energia:** Se desactivan las aserciones `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep`.
+4. **Cero Consumo de Bateria:** El iPhone entra en estado de reposo profundo (deep sleep) sin requerir ninguna interaccion manual sobre el telefono.

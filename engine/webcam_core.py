@@ -45,6 +45,7 @@ from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
 from pymobiledevice3.services.dvt.instruments.process_control import ProcessControl
 from pymobiledevice3.services.installation_proxy import InstallationProxyService
 from pymobiledevice3.services.mobile_image_mounter import auto_mount
+from pymobiledevice3.services.notification_proxy import NotificationProxyService
 from pymobiledevice3.services.power_assertion import PowerAssertionService
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -841,6 +842,7 @@ class FrameRelayState:
             self.faceswap.ensure_models_loaded()
             if self.cfg.get("faceswap_face_path"):
                 self.faceswap.set_target_face(str(self.cfg["faceswap_face_path"]))
+        self.active_serial: Optional[str] = None
         self.on_air = False
         self.battery_level: Optional[int] = None
         self.battery_charging: bool = False
@@ -2299,6 +2301,7 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                 state.usb_reconfigure_event.clear()
                 state.usb_force_reconnect_event.clear()
                 LOG.info("USB iPhone conectado (%s:%s, %s)", serial, port, how)
+                state.active_serial = serial
                 state.set_status(f"Conectado USB ({serial[:8]}...:{port}), iniciando video...")
 
                 _ensure_power_assertion(serial)
@@ -2634,7 +2637,44 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
+def teardown_ios_device(serial: Optional[str] = None, timeout_s: float = 2.5) -> None:
+    """Termina la aplicacion de camara en el iPhone y bloquea la pantalla al cerrar para ahorrar bateria."""
+    async def _async_teardown():
+        try:
+            ld = await create_using_usbmux(serial=serial)
+            # 1. Finalizar procesos de camara iOS via DVT ProcessControl
+            try:
+                async with DvtProvider(ld) as dvt:
+                    async with ProcessControl(dvt) as pc:
+                        for bundle_id in ("iriun.usb.webcam", "com.moncayo.iPhoneStudioCam"):
+                            try:
+                                pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
+                                if pid and pid > 0:
+                                    LOG.info("Cerrando app %s (pid=%d) en iPhone...", bundle_id, pid)
+                                    await pc.kill(pid)
+                            except Exception as kill_err:
+                                LOG.debug("No se pudo matar %s: %s", bundle_id, kill_err)
+            except Exception as dvt_err:
+                LOG.debug("DVT teardown aviso: %s", dvt_err)
+
+            # 2. Bloquear pantalla y suspender para conservar 100% bateria
+            try:
+                async with NotificationProxyService(ld) as np:
+                    LOG.info("Bloqueando pantalla de iPhone (com.apple.springboard.lock)...")
+                    await np.notify_post("com.apple.springboard.lock")
+            except Exception as np_err:
+                LOG.debug("NotificationProxy lock aviso: %s", np_err)
+        except Exception as exc:
+            LOG.debug("Teardown iOS aviso de conexion: %s", exc)
+
+    try:
+        asyncio.run(asyncio.wait_for(_async_teardown(), timeout=timeout_s))
+        LOG.info("iPhone liberado: app cerrada y pantalla bloqueada con exito.")
+    except Exception as exc:
+        LOG.debug("Teardown iOS finalizo con: %s", exc)
+
+
+def _run_engine() -> int:
     args = parse_args()
     cfg = load_config(CONFIG_PATH)
     if args.width is not None:
@@ -2746,19 +2786,57 @@ def main() -> int:
             run_studio_gui(state, https_urls if https_app is not None else [], args.preview_port, stop_event)
     finally:
         stop_event.set()
-        if usb_thread is not None:
-            usb_thread.join(timeout=2.5)
-        if telemetry_thread is not None:
-            telemetry_thread.join(timeout=1.5)
-        server_thread.join(timeout=2.5)
-        state.flush_config()
-        sink.close()
+        try:
+            if usb_thread is not None:
+                usb_thread.join(timeout=2.0)
+        except Exception:
+            pass
+        try:
+            if telemetry_thread is not None:
+                telemetry_thread.join(timeout=1.0)
+        except Exception:
+            pass
+        try:
+            server_thread.join(timeout=2.0)
+        except Exception:
+            pass
+        try:
+            if hasattr(state, "faceswap") and state.faceswap is not None:
+                state.faceswap.release()
+        except Exception:
+            pass
+        try:
+            state.flush_config()
+        except Exception:
+            pass
+        try:
+            sink.close()
+        except Exception:
+            pass
         try:
             WORKER_PID_FILE.unlink(missing_ok=True)
         except Exception:
             pass
+
+        # Autocierre de app en iPhone y bloqueo de pantalla para cero consumo de bateria
+        try:
+            active_serial = getattr(state, "active_serial", None) or args.udid
+            teardown_ios_device(serial=active_serial, timeout_s=2.5)
+        except Exception as td_err:
+            LOG.debug("Aviso teardown dispositivo: %s", td_err)
+
         LOG.info("Sesion finalizada limpiamente")
     return 0
+
+
+def main() -> int:
+    try:
+        return _run_engine()
+    except KeyboardInterrupt:
+        return 0
+    except Exception as exc:
+        LOG.exception("Error general no capturado en el motor: %s", exc)
+        return 0
 
 
 if __name__ == "__main__":

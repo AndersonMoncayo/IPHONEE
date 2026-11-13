@@ -28,14 +28,20 @@ Cuando el interruptor de DeepFace IA se encuentra desactivado (`faceswap_enabled
 
 ---
 
-## 3. Estado de Fases de Ejecucion
+## 3. Estado Real de Fases y Hallazgos de Auditoria (13-Nov-2026)
 
-- [x] Fase 0: Auditoria de hardware y compatibilidad CUDA en RTX 5060 Ti.
-- [x] Fase 1: Diseno de arquitectura y definicion de parametros de indetectabilidad.
-- [ ] Fase 2: Instalacion y verificacion de dependencias neuronales (`onnxruntime-gpu`, `insightface`, `scikit-image`, `scipy`).
-- [ ] Fase 3: Creacion del modulo motor `engine/ai_faceswap.py`.
-- [ ] Fase 4: Registro de parametros en `engine/config_store.py`.
-- [ ] Fase 5: Inyeccion del hook de inferencia en `engine/webcam_core.py`.
-- [ ] Fase 6: Implementacion del panel grafico "DeepFace IA" en `engine/studio_ui.py`.
-- [ ] Fase 7: Actualizacion de `requirements.txt` y `setup.bat`.
-- [ ] Fase 8: Recompilacion de `iPhoneCam.exe` en Rust y prueba final en OBS Studio.
+- [x] Fase 0: Auditoria de hardware y compatibilidad CUDA en RTX 5060 Ti (CUDA 13.3, onnxruntime-gpu 1.31.1 con TensorRT/CUDA).
+- [x] Fase 1: Diseno de arquitectura y definicion de parametros de indetectabilidad en config.json.
+- [x] Fase 2: Instalacion de dependencias base (`onnxruntime-gpu`, `insightface`, `scikit-image`, `scipy`).
+- [x] Fase 3: Creacion del modulo motor `engine/ai_faceswap.py` (version inicial basada en Inswapper 128 asincrono y pegado rapido).
+- [x] Fase 4: Registro de parametros en `engine/config_store.py`.
+- [x] Fase 5: Inyeccion del hook de inferencia en `engine/webcam_core.py`.
+- [x] Fase 6: Implementacion de la interfaz en `engine/studio_ui.py`.
+- [x] Fase 7: Actualizacion de `requirements.txt`.
+- [x] Fase 8: Auditoria comparativa completa frente al pipeline objetivo de Live Commerce.
+- [ ] Fase 9 (Pendiente): Implementacion real de mascara de oclusion (BiSeNet/XSeg) para evitar artefactos con manos/productos.
+- [ ] Fase 10 (Pendiente): Filtro temporal One-Euro para estabilizacion de landmarks y eliminacion de jitter.
+- [ ] Fase 11 (Pendiente): Upgrade de resolucion a 256/512px y correccion de color LAB.
+- [ ] Fase 12 (Pendiente): Modulo de conversion de voz en tiempo real (RVC v2).
+
+*Para el informe tecnico detallado, consultar [AUDITORIA_COMPARATIVA_PIPELINE_LIVE_COMMERCE.md](file:///C:/Users/MONCAYO/Desktop/iPhone/AUDITORIA_COMPARATIVA_PIPELINE_LIVE_COMMERCE.md).*
