@@ -1253,17 +1253,27 @@ class FrameRelayState:
             if skip_sink:
                 out_bgr = raw_bgr
             else:
+                t0 = time.perf_counter()
                 out_bgr = self.processor.process(raw_bgr, cfg, tw, th)
+                t1 = time.perf_counter()
                 if cfg.get("faceswap_enabled") and self.faceswap.is_ready():
                     out_bgr = self.faceswap.swap_frame(out_bgr, cfg)
                     if getattr(self.faceswap, "last_applied", False):
                         jpeg_bytes = None
-                    out_bgr = self.faceswap.draw_osd_if_enabled(out_bgr, cfg)
-                elif cfg.get("debug_osd", False) and hasattr(self.faceswap, "draw_osd_if_enabled"):
-                    out_bgr = self.faceswap.draw_osd_if_enabled(out_bgr, cfg)
+                t2 = time.perf_counter()
+                self.sink.push_bgr(out_bgr)
+                t3 = time.perf_counter()
+
+                if hasattr(self.faceswap, "telemetry"):
+                    self.faceswap.telemetry.stage("process", (t1 - t0) * 1e3)
+                    self.faceswap.telemetry.stage("sink", (t3 - t2) * 1e3)
+
+                if (cfg.get("faceswap_enabled") and self.faceswap.is_ready()) or cfg.get("debug_osd", False):
+                    if hasattr(self.faceswap, "draw_osd_if_enabled"):
+                        out_bgr = self.faceswap.draw_osd_if_enabled(out_bgr, cfg)
+
                 if jpeg_bytes is not None and out_bgr is not raw_bgr:
                     jpeg_bytes = None
-                self.sink.push_bgr(out_bgr)
         now = time.monotonic()
         mjpeg_active = (now - self._mjpeg_last_req) < 3.0
         new_jpeg: Optional[bytes] = None
@@ -1411,6 +1421,7 @@ class FrameRelayState:
                 "loading": self.faceswap.is_loading,
                 "error": self.faceswap.load_error,
                 "inference_ms": self.faceswap.last_inference_ms,
+                "telemetry": self.faceswap.telemetry.snapshot() if hasattr(self.faceswap, "telemetry") else {},
             },
             "config": dict(self.cfg),
         }

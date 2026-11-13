@@ -297,6 +297,14 @@ def test_engine_pastes_at_right_place_and_only_there():
     assert eng.last_applied
 
 
+def test_engine_reports_upscale_gauge():
+    eng = make_engine()
+    run_until_applied(eng, make_scene(), BASE_CFG)  # disco r=120 -> escala 2.0 -> ojos ~70 px
+    g = eng.telemetry.snapshot()["gauges"]
+    assert abs(g["upscale"] - 2.0) < 0.1, g
+    assert "AMPLIACION" in eng.telemetry.osd_text()
+
+
 def test_engine_color_match_pulls_fake_toward_skin():
     eng = make_engine(MockSession(texture=True))
     out = run_until_applied(eng, make_scene(), dict(BASE_CFG, faceswap_color_match=True, faceswap_color_strength=1.0))

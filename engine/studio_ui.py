@@ -284,17 +284,30 @@ class AppleSwitch(tk.Canvas):
             self._on = b
             self._redraw()
 
+    def set_enabled(self, enabled: bool) -> None:
+        self._enabled = bool(enabled)
+        self.config(cursor="hand2" if self._enabled else "arrow")
+        self._redraw()
+
     def _click(self, _e: Any) -> None:
+        if not getattr(self, "_enabled", True):
+            return
         self._on = not self._on
         self._redraw()
         self._on_toggle(self._on)
 
     def _redraw(self) -> None:
         self.delete("all")
-        fill = self._on_color if self._on else "#39393D"
+        enabled = getattr(self, "_enabled", True)
+        if not enabled:
+            fill = "#242426"
+            knob_fill = "#505054"
+        else:
+            fill = self._on_color if self._on else "#39393D"
+            knob_fill = "#FFFFFF"
         _draw_rounded_rect(self, 1, 1, 43, 23, 11, fill=fill, outline="")
         kx = 22 if self._on else 3
-        self.create_oval(kx, 3, kx + 18, 21, fill="#FFFFFF", outline="")
+        self.create_oval(kx, 3, kx + 18, 21, fill=knob_fill, outline="")
 
 
 class AppleBatteryPill(tk.Canvas):
@@ -1337,7 +1350,13 @@ def run_studio_gui(
         justify="left",
         anchor="w",
     )
-    lbl_df_status.pack(fill="x", padx=14, pady=(0, 10))
+    lbl_df_status.pack(fill="x", padx=14, pady=(0, 4))
+
+    row_upscale = tk.Frame(c_df_master, bg=BG_CARD)
+    row_upscale.pack(fill="x", padx=14, pady=(0, 10))
+    tk.Label(row_upscale, text="Ampliación Rostro:", bg=BG_CARD, fg=TEXT_MUTED, font=(FONT_UI, 8)).pack(side="left")
+    lbl_upscale_val = tk.Label(row_upscale, text="-- (ideal <2.5)", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 8, "bold"))
+    lbl_upscale_val.pack(side="right")
 
     # --- Card 2: Identidad Facial Objetivo ---
     c_df_identity = _card(t_df, "Identidad Facial Objetivo")
@@ -1423,7 +1442,11 @@ def run_studio_gui(
 
     row_occl = tk.Frame(c_df_opts, bg=BG_CARD)
     row_occl.pack(fill="x", padx=14, pady=6)
-    tk.Label(row_occl, text="Proteccion de Oclusiones", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 9)).pack(side="left")
+    col_occl = tk.Frame(row_occl, bg=BG_CARD)
+    col_occl.pack(side="left", fill="y")
+    tk.Label(col_occl, text="Proteccion de Oclusiones", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 9)).pack(anchor="w")
+    lbl_occl_sub = tk.Label(col_occl, text="", bg=BG_CARD, fg=TEXT_MUTED, font=(FONT_UI, 7))
+    lbl_occl_sub.pack(anchor="w")
     sw_occl = AppleSwitch(
         row_occl,
         lambda val: _update_cfg(faceswap_occlusion_protection=val),
@@ -1476,7 +1499,16 @@ def run_studio_gui(
 
         sw_df_master.set_value(bool(cfg.get("faceswap_enabled", False)))
         sw_mouth.set_value(bool(cfg.get("faceswap_preserve_mouth", True)))
-        sw_occl.set_value(bool(cfg.get("faceswap_occlusion_protection", True)))
+        occ_path = str(cfg.get("faceswap_occluder_path", "") or "")
+        occ_exists = bool(occ_path and Path(occ_path).is_file())
+        if not occ_exists:
+            lbl_occl_sub.config(text="(sin modelo - Fase 2)")
+            sw_occl.set_value(False)
+            sw_occl.set_enabled(False)
+        else:
+            lbl_occl_sub.config(text="")
+            sw_occl.set_enabled(True)
+            sw_occl.set_value(bool(cfg.get("faceswap_occlusion_protection", True)))
         sl_grain.set_value(float(cfg.get("faceswap_grain_reinject", 0.65)))
         sl_sim.set_value(float(cfg.get("faceswap_similarity", 0.85)))
         face_path = str(cfg.get("faceswap_face_path", "") or "")
@@ -1554,11 +1586,30 @@ def run_studio_gui(
             df_status_var.set(f"Error: {fs_stats['error']}")
         elif fs_stats.get("ready"):
             ms = fs_stats.get("inference_ms", 0.0)
-            df_status_var.set(f"Activo en GPU ({ms} ms | ~60 FPS)")
+            t_snap = fs_stats.get("telemetry", {})
+            new_faces = t_snap.get("new_faces_per_s", 0.0)
+            real_fps = t_snap.get("fps", st.get("fps", 0.0))
+            df_status_var.set(f"{ms:.1f} ms swap | {new_faces:.0f} caras/s | {real_fps:.0f} fps")
         elif not state.cfg.get("faceswap_face_path"):
             df_status_var.set("Sin foto objetivo. Selecciona una imagen abajo.")
         elif not state.cfg.get("faceswap_enabled"):
             df_status_var.set("Inactivo (Desactivado)")
+
+        gauges = fs_stats.get("telemetry", {}).get("gauges", {})
+        if "upscale" in gauges:
+            up = float(gauges["upscale"])
+            if up <= 2.5:
+                color = GREEN
+                hint = "ideal"
+            elif up <= 4.0:
+                color = AMBER
+                hint = "suave"
+            else:
+                color = RED
+                hint = "alejar cámara"
+            lbl_upscale_val.config(text=f"x{up:.1f} ({hint})", fg=color)
+        else:
+            lbl_upscale_val.config(text="-- (ideal <2.5)", fg=TEXT_MUTED)
 
         if hasattr(state, "faceswap") and state.faceswap is not None:
             thumb = state.faceswap.target_thumbnail

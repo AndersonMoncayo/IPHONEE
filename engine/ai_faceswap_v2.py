@@ -31,7 +31,7 @@ from typing import Any, Optional, Tuple
 import cv2
 import numpy as np
 
-from swap_quality import (ColorMatcher, FaceOccluder, KpsTracker, Telemetry, align_face,
+from swap_quality import (ColorMatcher, aligned_template, FaceOccluder, KpsTracker, Telemetry, align_face,
                           build_face_alpha, build_mouth_keep, compose_alpha, draw_osd,
                           paste_back)
 
@@ -391,6 +391,10 @@ class FaceSwapEngine:
                 return frame_bgr
 
             aimg, m = align_face(frame_bgr, kps, size)
+            tpl = aligned_template(size)
+            ioc = self._tracker.face_scale(kps)
+            self.telemetry.gauge("ioc_px", ioc)
+            self.telemetry.gauge("upscale", ioc / float(np.linalg.norm(tpl[1] - tpl[0])))
 
             occl = None
             occ_path = cfg.get("faceswap_occluder_path", "")

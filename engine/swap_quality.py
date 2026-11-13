@@ -383,6 +383,12 @@ class Telemetry:
         self._frames: Deque[float] = deque()
         self._used: Deque[Tuple[float, int]] = deque()
         self._stage: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=keep))
+        self._gauge: Dict[str, float] = {}
+
+    def gauge(self, name: str, value: float) -> None:
+        """Valor instantaneo (ultimo): p. ej. ampliacion del swap."""
+        with self._lock:
+            self._gauge[name] = float(value)
 
     def frame(self, t: Optional[float] = None, result_id: Optional[int] = None) -> None:
         t = time.monotonic() if t is None else t
@@ -414,17 +420,21 @@ class Telemetry:
                 if v:
                     arr = np.fromiter(v, dtype=np.float64)
                     stages[k] = (float(arr.mean()), float(np.percentile(arr, 95)))
+            gauges = dict(self._gauge)
         return {"fps": fps, "new_faces_per_s": new_per_s, "repeat_ratio": max(0.0, repeat),
-                "stages": stages}
+                "stages": stages, "gauges": gauges}
 
     def osd_text(self) -> str:
         s = self.snapshot()
         st = s["stages"]
         parts = [f"VIDEO {s['fps']:.1f}", f"CARAS NUEVAS {s['new_faces_per_s']:.1f}/s",
                  f"REPETIDAS {s['repeat_ratio'] * 100:.0f}%"]
-        for k in ("detect", "swap", "paste"):
+        for k in ("process", "detect", "mask", "paste", "sink", "swap"):
             if k in st:
                 parts.append(f"{k} {st[k][0]:.1f}/p95 {st[k][1]:.1f}ms")
+        g = s["gauges"]
+        if "upscale" in g:
+            parts.append(f"AMPLIACION x{g['upscale']:.1f} (ideal <2.5)")
         return " | ".join(parts)
 
 
