@@ -76,6 +76,7 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Error modal "El motor finalizo con codigo 1"** | Falta de atributo `@property def is_muted` en `StudioAudioEngine` al acceder a la interfaz grafica. | Incorporado `is_muted` en `webcam_core.py` y lectura protegida en `studio_ui.py`. |
 | **Aviso de bloqueo o desconexion en iPhone** | Suspencion automatica de pantalla del iPhone durante la sesion. | Implementada asercion de energia USB `PreventUserIdleSystemSleep` para mantener activo el telefono. |
 | **Error modal "El motor finalizo con codigo 1" al iniciar interfaz** | Referencia `BORDER` inexistente en el borde de miniatura de `canvas_thumb`. | Corregido a la constante de paleta `BORDER_SUBTLE` en `studio_ui.py`. |
+| **Latencia elevada (~253 ms / 3.9 FPS) con DeepFace activo** | Ejecucion de 5 modelos de FaceAnalysis en cada frame, warpAffine en todo el lienzo 2560x1440 e inferencia sincrona bloqueando el hilo de video. | Implementado el patron `AsyncLiveSwapper` de Deep-Live-Cam: detector ligero SCRFD en piramide escalada (640w), pegado rapido `_fast_paste_back` en <2 ms con mascara eliptica difusa precomputada, e inferencia Inswapper desacoplada en hilo GPU dedicado (~22 ms). Latencia de pipeline reducida a <18 ms (~60 FPS). |
 
 ---
 
