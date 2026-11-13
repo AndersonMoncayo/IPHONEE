@@ -110,3 +110,19 @@ Al cerrar `iPhoneCam.exe` (sea pulsando la 'X' de la ventana, la tecla `Q` / `Es
 2. **Bloqueo Inmediato de Pantalla:** Se despacha la directiva de sistema `com.apple.springboard.lock` mediante `NotificationProxyService`. La pantalla del iPhone se apaga instantaneamente y el dispositivo queda bloqueado.
 3. **Liberacion de Aserciones de Energia:** Se desactivan las aserciones `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep`.
 4. **Cero Consumo de Bateria:** El iPhone entra en estado de reposo profundo (deep sleep) sin requerir ninguna interaccion manual sobre el telefono.
+
+---
+
+## 7. Pipeline DeepFace v2 en Vivo (Calidad de Estudio y Cero Latencia)
+
+La arquitectura de transmision incorpora el motor modular `ai_faceswap_v2.py` y `swap_quality.py`:
+
+### Mejoras Criticas Implementadas
+1. **Deteccion por ROI Dinamico (`faceswap_roi_detect`):** El detector SCRFD corre centrado en el area activa del rostro previo en vez de escalar todo el cuadro a baja resolucion. La resolucion efectiva se mantiene en 640 px para deteccion completa y 320 px para ROI, eliminando el jitter de landmarks.
+2. **Suavizado One-Euro (`faceswap_smooth`):** Filtra el micro-temblor de los 5 puntos faciales (`min_cutoff=1.5`, `beta=6.0`) sin introducir retardo en giros rapidos.
+3. **Vencimiento de Rostro con TTL (`faceswap_ttl_frames: 6`):** Erradica las "caras fantasmas". Si el usuario sale de cuadro o tapa la cara, el rostro sintético desaparece en maximo 6 cuadros (200 ms a 30 FPS).
+4. **Preservacion de Boca Real (`faceswap_preserve_mouth`):** Los labios y cavidad bucal reales del operador se superponen en el cuadro actual, eliminando el desfase perceptual entre audio y articulacion.
+5. **Correccion de Color LAB (`faceswap_color_match`):** Adapta la iluminacion y temperatura de la foto origen a las variaciones de luz ambiental del iPhone.
+6. **Mascara con Taper Suave (`faceswap_edge_taper: 0.06`):** Hace converger el valor alfa exactamente a 0 en el borde del recorte de 128 px, suprimiendo cualquier contorno rectangular visible.
+7. **Invalidacion de Cache MJPEG:** Sincronizacion directa via `faceswap.last_applied` en `push_raw_bgr`, asegurando que tanto OBS DirectShow como el stream web HTTP muestren el cuadro procesado.
+8. **OSD de Diagnostico en Vivo (`debug_osd: true`):** Muestra sobre el video la tasa real de FPS, tiempo de inferencia GPU y porcentaje de cuadros repetidos.

@@ -138,9 +138,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "faceswap_face_path": "",
     "faceswap_similarity": 0.85,
     "faceswap_occlusion_protection": True,
+    "faceswap_occluder_path": "",
     "faceswap_preserve_mouth": True,
+    "faceswap_mouth_strength": 0.90,
     "faceswap_grain_reinject": 0.65,
     "faceswap_blend_softness": 0.70,
+    "faceswap_roi_detect": True,
+    "faceswap_det_size": 640,
+    "faceswap_roi_size": 320,
+    "faceswap_full_every": 60,
+    "faceswap_smooth": True,
+    "faceswap_smooth_min_cutoff": 1.5,
+    "faceswap_smooth_beta": 6.0,
+    "faceswap_ttl_frames": 6,
+    "faceswap_color_match": True,
+    "faceswap_color_strength": 0.90,
+    "faceswap_edge_taper": 0.06,
+    "faceswap_interp": "linear",
+    "faceswap_swapper_path": "",
+    "debug_osd": False,
 }
 
 _CONFIG_LOCK = threading.Lock()
@@ -218,10 +234,33 @@ def sanitize_config(raw: dict[str, Any]) -> dict[str, Any]:
     _clamp_float("faceswap_similarity", 0.50, 1.00, 2)
     if "faceswap_occlusion_protection" in raw:
         cfg["faceswap_occlusion_protection"] = bool(raw["faceswap_occlusion_protection"])
+    if "faceswap_occluder_path" in raw:
+        cfg["faceswap_occluder_path"] = str(raw.get("faceswap_occluder_path", "") or "")
     if "faceswap_preserve_mouth" in raw:
         cfg["faceswap_preserve_mouth"] = bool(raw["faceswap_preserve_mouth"])
+    _clamp_float("faceswap_mouth_strength", 0.00, 1.00, 2)
     _clamp_float("faceswap_grain_reinject", 0.00, 1.00, 2)
     _clamp_float("faceswap_blend_softness", 0.10, 1.00, 2)
+    if "faceswap_roi_detect" in raw:
+        cfg["faceswap_roi_detect"] = bool(raw["faceswap_roi_detect"])
+    _clamp_int("faceswap_det_size", 160, 1280)
+    _clamp_int("faceswap_roi_size", 160, 640)
+    _clamp_int("faceswap_full_every", 1, 300)
+    if "faceswap_smooth" in raw:
+        cfg["faceswap_smooth"] = bool(raw["faceswap_smooth"])
+    _clamp_float("faceswap_smooth_min_cutoff", 0.1, 20.0, 2)
+    _clamp_float("faceswap_smooth_beta", 0.0, 50.0, 2)
+    _clamp_int("faceswap_ttl_frames", 1, 60)
+    if "faceswap_color_match" in raw:
+        cfg["faceswap_color_match"] = bool(raw["faceswap_color_match"])
+    _clamp_float("faceswap_color_strength", 0.00, 1.00, 2)
+    _clamp_float("faceswap_edge_taper", 0.00, 0.50, 3)
+    if raw.get("faceswap_interp") in ("linear", "cubic"):
+        cfg["faceswap_interp"] = str(raw["faceswap_interp"])
+    if "faceswap_swapper_path" in raw:
+        cfg["faceswap_swapper_path"] = str(raw.get("faceswap_swapper_path", "") or "")
+    if "debug_osd" in raw:
+        cfg["debug_osd"] = bool(raw["debug_osd"])
     return cfg
 
 

@@ -836,10 +836,10 @@ class FrameRelayState:
         self._qr_tile = render_qr_bgr(qr_url, max(180, min(320, h // 3))) if qr_url else None
         self.processor = OpticalImageProcessor()
         self.audio_engine = StudioAudioEngine()
-        from ai_faceswap import FaceSwapEngine
+        from ai_faceswap_v2 import FaceSwapEngine
         self.faceswap = FaceSwapEngine()
         if self.cfg.get("faceswap_enabled"):
-            self.faceswap.ensure_models_loaded()
+            self.faceswap.ensure_models_loaded(self.cfg)
             if self.cfg.get("faceswap_face_path"):
                 self.faceswap.set_target_face(str(self.cfg["faceswap_face_path"]))
         self.active_serial: Optional[str] = None
@@ -1119,7 +1119,7 @@ class FrameRelayState:
                 self.send_usb_packet(struct.pack("<IIf", CMD_FOCUS_DIST, 0, 0.0))
         if "faceswap_enabled" in changes or "faceswap_face_path" in changes:
             if new_cfg.get("faceswap_enabled"):
-                self.faceswap.ensure_models_loaded()
+                self.faceswap.ensure_models_loaded(new_cfg)
             if new_cfg.get("faceswap_face_path"):
                 self.faceswap.set_target_face(str(new_cfg["faceswap_face_path"]))
         if reprocess_frame:
@@ -1256,6 +1256,11 @@ class FrameRelayState:
                 out_bgr = self.processor.process(raw_bgr, cfg, tw, th)
                 if cfg.get("faceswap_enabled") and self.faceswap.is_ready():
                     out_bgr = self.faceswap.swap_frame(out_bgr, cfg)
+                    if getattr(self.faceswap, "last_applied", False):
+                        jpeg_bytes = None
+                    out_bgr = self.faceswap.draw_osd_if_enabled(out_bgr, cfg)
+                elif cfg.get("debug_osd", False) and hasattr(self.faceswap, "draw_osd_if_enabled"):
+                    out_bgr = self.faceswap.draw_osd_if_enabled(out_bgr, cfg)
                 if jpeg_bytes is not None and out_bgr is not raw_bgr:
                     jpeg_bytes = None
                 self.sink.push_bgr(out_bgr)
