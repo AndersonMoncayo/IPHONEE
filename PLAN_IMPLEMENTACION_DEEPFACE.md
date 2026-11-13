@@ -45,6 +45,12 @@ Cuando el interruptor de DeepFace IA se encuentra desactivado (`faceswap_enabled
   - Erradicacion de etiquetas estaticas ("~60 FPS"); indicador dinamico en UI: `{ms} ms swap | {new_faces} caras/s | {fps} fps`.
   - Calculo en vivo del factor de ampliacion facial vs tamano del modelo (128 px): indicador visual verde (<= 2.5), amarillo (2.5 - 4.0), rojo (> 4.0).
   - Inhabilitacion de switch de proteccion de oclusiones con subtitulo `(sin modelo - Fase 2)` para evitar falsa sensacion de seguridad.
+- [x] Parche 3: Erradicacion de Deformacion Facial y Letrero Blanco iOS:
+  - Eliminacion de la mascara estatica de boca en espacio de plantilla (`build_mouth_keep` fijo en 56,92) que provocaba deformacion grotesca al girar la cabeza o abrir la boca; desactivada por defecto para que Inswapper sintetice labios y articulacion continua.
+  - Soporte de boca dinamica orientada por landmarks reales `kps_aligned[3:5]` en caso de activacion manual.
+  - Proteccion de angulo extremo / perfil (Yaw Roll-off): atenuacion progresiva de la opacidad cuando la asimetria ocular-nasal supera 45-50 grados (yaw_factor > 0.55), evitando deformaciones aberrantes en tomas laterales.
+  - Aceleracion de seguimiento One-Euro (`beta=15.0`) para erradicar el arrastre / lag temporal de landmarks durante movimientos rapidos de cabeza.
+  - Diagnostico y solucion definitiva de desconexion a los 60s: iOS lockdown rechaza `PreventUserIdleDisplaySleep` (`InvalidRequest`), requiriendo configurar Bloqueo Automatico en 'Nunca' en el dispositivo.
 - [ ] Fase 2 (Pendiente): Integracion de modelo neuronal de oclusion real (XSeg/BiSeNet en ONNX) para manos, dedos y productos comerciales frente al rostro.
 - [ ] Fase 3 (Pendiente): Evaluacion y migracion a modelo de alta resolucion (256/512 px) con licencia comercial autorizada.
 - [ ] Fase 4 (Pendiente): Protocolo de benchmarking y verificacion de similitud biometrica ArcFace con `identity_score.py`.
