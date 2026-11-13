@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Local TLS Certificates (Generados automaticamente en runtime)
+engine/certs/*.crt
+engine/certs/*.key
+engine/certs/*.cer
+engine/certs/*.srl
+
+# Runtime Logs (conservando carpetas via .gitkeep)
+logs/*.log
+logs/*.pid
+!logs/.gitkeep
+
+# Capturas locales de prueba
+captures/*.png
+captures/*.jpg
+!captures/.gitkeep
+
+# IDE y Editores
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+
+# Sistema Operativo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Archivos temporales de diagnostico
+*.tmp
+*.bak
+test_screen*.png
+iphone_alert_screen.png
