@@ -348,6 +348,8 @@ def bgr_to_nv12_bytes(bgr: np.ndarray, width: int, height: int) -> bytes:
 
 def is_optical_identity(cfg: dict[str, Any], frame_w: int, frame_h: int) -> bool:
     """Verifica si la configuracion optica es 1:1 para habilitar la ruta critica Zero-Copy GPU."""
+    if cfg.get("faceswap_enabled", False):
+        return False
     tw = int(cfg.get("width", 1920))
     th = int(cfg.get("height", 1080))
     if tw != frame_w or th != frame_h:
@@ -833,6 +835,12 @@ class FrameRelayState:
         self._qr_tile = render_qr_bgr(qr_url, max(180, min(320, h // 3))) if qr_url else None
         self.processor = OpticalImageProcessor()
         self.audio_engine = StudioAudioEngine()
+        from ai_faceswap import FaceSwapEngine
+        self.faceswap = FaceSwapEngine()
+        if self.cfg.get("faceswap_enabled"):
+            self.faceswap.ensure_models_loaded()
+            if self.cfg.get("faceswap_face_path"):
+                self.faceswap.set_target_face(str(self.cfg["faceswap_face_path"]))
         self.on_air = False
         self.battery_level: Optional[int] = None
         self.battery_charging: bool = False
@@ -1107,6 +1115,11 @@ class FrameRelayState:
                 self.send_usb_packet(struct.pack("<IIf", CMD_FOCUS_DIST, 1, float(new_cfg["focus_distance"])))
             else:
                 self.send_usb_packet(struct.pack("<IIf", CMD_FOCUS_DIST, 0, 0.0))
+        if "faceswap_enabled" in changes or "faceswap_face_path" in changes:
+            if new_cfg.get("faceswap_enabled"):
+                self.faceswap.ensure_models_loaded()
+            if new_cfg.get("faceswap_face_path"):
+                self.faceswap.set_target_face(str(new_cfg["faceswap_face_path"]))
         if reprocess_frame:
             self._reproc_event.set()
         return new_cfg
@@ -1239,6 +1252,8 @@ class FrameRelayState:
                 out_bgr = raw_bgr
             else:
                 out_bgr = self.processor.process(raw_bgr, cfg, tw, th)
+                if cfg.get("faceswap_enabled") and self.faceswap.is_ready():
+                    out_bgr = self.faceswap.swap_frame(out_bgr, cfg)
                 if jpeg_bytes is not None and out_bgr is not raw_bgr:
                     jpeg_bytes = None
                 self.sink.push_bgr(out_bgr)
@@ -1384,6 +1399,12 @@ class FrameRelayState:
             "thermal_state": self.thermal_state,
             "on_air": self.on_air,
             "audio": self.audio_engine.get_stats(),
+            "faceswap": {
+                "ready": self.faceswap.is_ready(),
+                "loading": self.faceswap.is_loading,
+                "error": self.faceswap.load_error,
+                "inference_ms": self.faceswap.last_inference_ms,
+            },
             "config": dict(self.cfg),
         }
 

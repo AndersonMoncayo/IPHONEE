@@ -134,6 +134,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "hw_lens": 0,
     "tally": False,
     "hwaccel": "auto",
+    "faceswap_enabled": False,
+    "faceswap_face_path": "",
+    "faceswap_similarity": 0.85,
+    "faceswap_occlusion_protection": True,
+    "faceswap_preserve_mouth": True,
+    "faceswap_grain_reinject": 0.65,
+    "faceswap_blend_softness": 0.70,
 }
 
 _CONFIG_LOCK = threading.Lock()
@@ -204,6 +211,17 @@ def sanitize_config(raw: dict[str, Any]) -> dict[str, Any]:
         cfg["tally"] = bool(raw["tally"])
     if "hwaccel" in raw:
         cfg["hwaccel"] = str(raw["hwaccel"])
+    if "faceswap_enabled" in raw:
+        cfg["faceswap_enabled"] = bool(raw["faceswap_enabled"])
+    if "faceswap_face_path" in raw:
+        cfg["faceswap_face_path"] = str(raw.get("faceswap_face_path", "") or "")
+    _clamp_float("faceswap_similarity", 0.50, 1.00, 2)
+    if "faceswap_occlusion_protection" in raw:
+        cfg["faceswap_occlusion_protection"] = bool(raw["faceswap_occlusion_protection"])
+    if "faceswap_preserve_mouth" in raw:
+        cfg["faceswap_preserve_mouth"] = bool(raw["faceswap_preserve_mouth"])
+    _clamp_float("faceswap_grain_reinject", 0.00, 1.00, 2)
+    _clamp_float("faceswap_blend_softness", 0.10, 1.00, 2)
     return cfg
 
 

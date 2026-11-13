@@ -10,6 +10,7 @@ import ctypes
 import threading
 import time
 import tkinter as tk
+from tkinter import filedialog
 import webbrowser
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -921,11 +922,13 @@ def run_studio_gui(
         "imagen": AppleScrollableFrame(inspector),
         "enfoque": AppleScrollableFrame(inspector),
         "formato": AppleScrollableFrame(inspector),
+        "deepface": AppleScrollableFrame(inspector),
     }
     tab_frames: dict[str, tk.Frame] = {
         "imagen": tab_containers["imagen"].content,
         "enfoque": tab_containers["enfoque"].content,
         "formato": tab_containers["formato"].content,
+        "deepface": tab_containers["deepface"].content,
     }
 
     def _select_tab(tab_id: str) -> None:
@@ -939,13 +942,13 @@ def run_studio_gui(
 
     tab_seg = AppleSegmentedControl(
         inspector,
-        [("imagen", "Imagen"), ("enfoque", "Enfoque y HW"), ("formato", "Formato y OBS")],
+        [("imagen", "Imagen"), ("enfoque", "Enfoque"), ("formato", "Formato"), ("deepface", "DeepFace IA")],
         _select_tab,
         height=36,
         parent_bg=BG_SURFACE,
         well_bg=BG_WELL,
         active_bg=BG_SEG_ACTIVE,
-        font_size=9,
+        font_size=8,
     )
     tab_seg.pack(fill="x", padx=14, pady=(14, 10))
     tab_seg.set_value("imagen")
@@ -1309,6 +1312,138 @@ def run_studio_gui(
     ).pack(fill="x", padx=14, pady=(0, 12))
     _ = t_obs
 
+    # ================= TAB 4: DEEPFACE IA =================
+    t_df = tab_frames["deepface"]
+
+    # --- Card 1: Control Maestro DeepFace IA ---
+    c_df_master = _card(t_df, "Control Maestro DeepFace IA")
+    row_df_switch = tk.Frame(c_df_master, bg=BG_CARD)
+    row_df_switch.pack(fill="x", padx=14, pady=(2, 6))
+    tk.Label(row_df_switch, text="Activar DeepFace IA", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 10, "bold")).pack(side="left")
+    sw_df_master = AppleSwitch(
+        row_df_switch,
+        lambda val: _update_cfg(faceswap_enabled=val),
+        on_color=GREEN,
+    )
+    sw_df_master.pack(side="right")
+
+    df_status_var = tk.StringVar(value="Inactivo")
+    lbl_df_status = tk.Label(
+        c_df_master,
+        textvariable=df_status_var,
+        bg=BG_CARD,
+        fg=TEXT_MUTED,
+        font=(FONT_UI, 8),
+        justify="left",
+        anchor="w",
+    )
+    lbl_df_status.pack(fill="x", padx=14, pady=(0, 10))
+
+    # --- Card 2: Identidad Facial Objetivo ---
+    c_df_identity = _card(t_df, "Identidad Facial Objetivo")
+
+    row_thumb = tk.Frame(c_df_identity, bg=BG_CARD)
+    row_thumb.pack(fill="x", padx=14, pady=(2, 8))
+
+    canvas_thumb = tk.Canvas(row_thumb, width=80, height=80, bg=BG_WELL, bd=0, highlightthickness=1, highlightbackground=BORDER)
+    canvas_thumb.pack(side="left")
+    thumb_photo_ref: list[Any] = [None]
+
+    col_info = tk.Frame(row_thumb, bg=BG_CARD)
+    col_info.pack(side="left", fill="both", expand=True, padx=(10, 0))
+
+    df_face_name_var = tk.StringVar(value="Ninguna foto seleccionada")
+    lbl_face_name = tk.Label(
+        col_info,
+        textvariable=df_face_name_var,
+        bg=BG_CARD,
+        fg=TEXT_PRIMARY,
+        font=(FONT_UI, 8, "bold"),
+        justify="left",
+        anchor="w",
+    )
+    lbl_face_name.pack(fill="x", anchor="w")
+
+    df_face_detail_var = tk.StringVar(value="Selecciona un rostro claro y bien iluminado")
+    lbl_face_detail = tk.Label(
+        col_info,
+        textvariable=df_face_detail_var,
+        bg=BG_CARD,
+        fg=TEXT_MUTED,
+        font=(FONT_UI, 8),
+        justify="left",
+        anchor="w",
+        wraplength=160,
+    )
+    lbl_face_detail.pack(fill="x", anchor="w", pady=(2, 0))
+
+    def do_pick_target_face() -> None:
+        file_path = filedialog.askopenfilename(
+            title="Seleccionar Identidad Facial",
+            filetypes=[("Imagenes", "*.jpg;*.jpeg;*.png;*.webp"), ("Todos los archivos", "*.*")],
+        )
+        if file_path:
+            _update_cfg(faceswap_face_path=file_path)
+            toast_var.set("Identidad facial cargada")
+
+    ApplePillButton(
+        c_df_identity,
+        "Cargar Fotografia de Identidad...",
+        do_pick_target_face,
+        parent_bg=BG_CARD,
+        height=32,
+        font_size=9,
+    ).pack(fill="x", padx=14, pady=(0, 10))
+
+    # --- Card 3: Parametros de Indetectabilidad ---
+    c_df_opts = _card(t_df, "Parametros de Indetectabilidad")
+
+    sl_grain = AppleSliderRow(
+        c_df_opts,
+        "Reinyeccion de Poros",
+        0.0,
+        1.0,
+        0.65,
+        0.05,
+        "{:.2f}",
+        False,
+        lambda val: _update_cfg(faceswap_grain_reinject=val),
+    )
+    sl_grain.pack(fill="x", padx=14, pady=(0, 6))
+
+    row_mouth = tk.Frame(c_df_opts, bg=BG_CARD)
+    row_mouth.pack(fill="x", padx=14, pady=6)
+    tk.Label(row_mouth, text="Preservar Expresion Bucal", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 9)).pack(side="left")
+    sw_mouth = AppleSwitch(
+        row_mouth,
+        lambda val: _update_cfg(faceswap_preserve_mouth=val),
+        on_color=GREEN,
+    )
+    sw_mouth.pack(side="right")
+
+    row_occl = tk.Frame(c_df_opts, bg=BG_CARD)
+    row_occl.pack(fill="x", padx=14, pady=6)
+    tk.Label(row_occl, text="Proteccion de Oclusiones", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 9)).pack(side="left")
+    sw_occl = AppleSwitch(
+        row_occl,
+        lambda val: _update_cfg(faceswap_occlusion_protection=val),
+        on_color=GREEN,
+    )
+    sw_occl.pack(side="right")
+
+    sl_sim = AppleSliderRow(
+        c_df_opts,
+        "Similitud de Identidad",
+        0.50,
+        1.00,
+        0.85,
+        0.05,
+        "{:.2f}",
+        False,
+        lambda val: _update_cfg(faceswap_similarity=val),
+    )
+    sl_sim.pack(fill="x", padx=14, pady=(0, 8))
+
     _select_tab("imagen")
 
     def _sync_ui_from_config() -> None:
@@ -1338,6 +1473,20 @@ def run_studio_gui(
                 matched_look = lp["id"]
                 break
         look_bar.set_value(matched_look)
+
+        sw_df_master.set_value(bool(cfg.get("faceswap_enabled", False)))
+        sw_mouth.set_value(bool(cfg.get("faceswap_preserve_mouth", True)))
+        sw_occl.set_value(bool(cfg.get("faceswap_occlusion_protection", True)))
+        sl_grain.set_value(float(cfg.get("faceswap_grain_reinject", 0.65)))
+        sl_sim.set_value(float(cfg.get("faceswap_similarity", 0.85)))
+        face_path = str(cfg.get("faceswap_face_path", "") or "")
+        if face_path:
+            from pathlib import Path
+            df_face_name_var.set(Path(face_path).name)
+            df_face_detail_var.set("Identidad cargada")
+        else:
+            df_face_name_var.set("Ninguna foto seleccionada")
+            df_face_detail_var.set("Selecciona un rostro claro y bien iluminado")
 
     _sync_ui_from_config()
     cfg_sync_tick = 0
@@ -1396,6 +1545,32 @@ def run_studio_gui(
         live = st["frames"] > 0 and st["source"] != "Esperando"
         status_dot.itemconfigure(dot_item, fill=GREEN if live else AMBER)
         status_var.set(st["status"])
+
+        # Actualizar telemetria DeepFace
+        fs_stats = st.get("faceswap", {})
+        if fs_stats.get("loading"):
+            df_status_var.set("Cargando redes neuronales CUDA...")
+        elif fs_stats.get("error"):
+            df_status_var.set(f"Error: {fs_stats['error']}")
+        elif fs_stats.get("ready"):
+            ms = fs_stats.get("inference_ms", 0.0)
+            df_status_var.set(f"Activo en GPU ({ms} ms | ~60 FPS)")
+        elif not state.cfg.get("faceswap_face_path"):
+            df_status_var.set("Sin foto objetivo. Selecciona una imagen abajo.")
+        elif not state.cfg.get("faceswap_enabled"):
+            df_status_var.set("Inactivo (Desactivado)")
+
+        if hasattr(state, "faceswap") and state.faceswap is not None:
+            thumb = state.faceswap.target_thumbnail
+            if thumb is not None and getattr(canvas_thumb, "_last_thumb", None) is not thumb:
+                canvas_thumb._last_thumb = thumb
+                rgb_th = cv2.cvtColor(thumb, cv2.COLOR_BGR2RGB)
+                rgb_th = cv2.resize(rgb_th, (80, 80), interpolation=cv2.INTER_AREA)
+                pi_th = ImageTk.PhotoImage(Image.fromarray(rgb_th))
+                thumb_photo_ref[0] = pi_th
+                canvas_thumb.delete("all")
+                canvas_thumb.create_image(40, 40, image=pi_th)
+
         metrics_var.set(
             f"{st['virtualcam_width']}x{st['virtualcam_height']}  |  "
             f"{st['fps']} fps  |  {st['codec'].upper()}  |  "

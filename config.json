@@ -24,5 +24,12 @@
   "hw_wb": -1,
   "hw_lens": 0,
   "tally": false,
-  "hwaccel": "auto"
+  "hwaccel": "auto",
+  "faceswap_enabled": false,
+  "faceswap_face_path": "",
+  "faceswap_similarity": 0.85,
+  "faceswap_occlusion_protection": true,
+  "faceswap_preserve_mouth": true,
+  "faceswap_grain_reinject": 0.65,
+  "faceswap_blend_softness": 0.7
 }

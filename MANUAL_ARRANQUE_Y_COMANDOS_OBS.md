@@ -75,3 +75,24 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Recuadro verde solido en OBS** con *Iriun Webcam* | El driver DirectShow esperaba cuadros en `Global\242C35CFE1974E5AB3C65625F6B417DD` y el motor solo publicaba en `OBSVirtualCamVideo`. | Implementado `IriunDirectShowSink` con doble buffering YUY2/RGB y senalizacion de evento en `webcam_core.py`. |
 | **Error modal "El motor finalizo con codigo 1"** | Falta de atributo `@property def is_muted` en `StudioAudioEngine` al acceder a la interfaz grafica. | Incorporado `is_muted` en `webcam_core.py` y lectura protegida en `studio_ui.py`. |
 | **Aviso de bloqueo o desconexion en iPhone** | Suspencion automatica de pantalla del iPhone durante la sesion. | Implementada asercion de energia USB `PreventUserIdleSystemSleep` para mantener activo el telefono. |
+
+---
+
+## 5. Operacion del Motor DeepFace IA Indetectable
+
+El sistema cuenta con un motor neuronal de reemplazo facial en tiempo real acelerado por hardware en NVIDIA RTX 5060 Ti con CUDA 13.
+
+### Procedimiento de Activacion
+1. En la ventana de control `iPhone Studio Camera • by Moncayo`, dirigirse a la cuarta pestana: **DeepFace IA**.
+2. Hacer clic en **Cargar Fotografia de Identidad...** y seleccionar una foto nitida y frontal de la persona objetivo (`.jpg`, `.png`, `.webp`). La interfaz confirmara la carga mostrando la miniatura del rostro analizado.
+3. Activar el interruptor **Activar DeepFace IA**.
+4. El motor cargara los modelos neuronales en GPU de forma automatica (estado: *Activo en GPU a ~60 FPS*).
+5. En OBS Studio, tanto el driver DirectShow (`Iriun Webcam`) como `OBS Virtual Camera` y la URL multimedia reflejaran el rostro transformado de forma imperceptible y sin retraso.
+
+### Parametros de Indetectabilidad
+- **Reinyeccion de Poros:** Ajusta el nivel de transferencia de la textura y grano de alta frecuencia de la piel original (valor recomendado: `0.65`). Evita el aspecto de cutis plastico artificial.
+- **Preservar Expresion Bucal:** Mantiene la articulacion real, labios internos y dientes del usuario para garantizar sincronia labial creible al hablar (activado por defecto).
+- **Proteccion de Oclusiones:** Previene deformaciones cuando una mano, gafas o microfono pasan delante del rostro (activado por defecto).
+
+### Garantia de Cero Overhead (Bypass)
+Cuando el interruptor **Activar DeepFace IA** se encuentra desactivado, los grafos neuronales se mantienen inactivos y el pipeline opera en ruta critica pura Zero-Copy NV12 directamente a la memoria de video sin consumo de CPU ni GPU adicional.

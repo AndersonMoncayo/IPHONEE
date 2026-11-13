@@ -9,3 +9,11 @@ pymobiledevice3>=11.52.1
 segno>=1.6.6
 uvicorn[standard]>=0.30.0
 wsproto>=1.2.0
+
+# DeepFace IA Neural Engine Requirements (CUDA / GPU Acceleration)
+onnxruntime-gpu>=1.20.0
+insightface>=2.1.0
+scikit-image>=0.24.0
+scipy>=1.15.0
+nvidia-cudnn-cu12>=9.0.0
+nvidia-cublas-cu12>=12.0.0
