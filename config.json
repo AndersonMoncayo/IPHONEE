@@ -19,7 +19,7 @@
   "focus_mode": "auto",
   "focus_distance": 0.56,
   "torch": false,
-  "hw_zoom": 4.0,
+  "hw_zoom": 1.0,
   "hw_iso": -1,
   "hw_wb": -1,
   "hw_lens": 0,

@@ -1498,7 +1498,7 @@ def run_studio_gui(
         look_bar.set_value(matched_look)
 
         sw_df_master.set_value(bool(cfg.get("faceswap_enabled", False)))
-        sw_mouth.set_value(bool(cfg.get("faceswap_preserve_mouth", True)))
+        sw_mouth.set_value(bool(cfg.get("faceswap_preserve_mouth", False)))
         occ_path = str(cfg.get("faceswap_occluder_path", "") or "")
         occ_exists = bool(occ_path and Path(occ_path).is_file())
         if not occ_exists:
