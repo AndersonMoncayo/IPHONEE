@@ -1,4 +1,5 @@
 # Manual de Arranque y Comandos de Integracion con OBS Studio
+**Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.**
 
 Este documento detalla el procedimiento verificado para arrancar el sistema iPhone Studio Camera e integrarlo con OBS Studio, eliminando el problema de la pantalla verde y configurando tanto video como audio de alta fidelidad.
 

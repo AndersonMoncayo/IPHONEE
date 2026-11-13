@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""iPhone Studio Camera - iOS Installation & Diagnostic Helper CLI."""
+"""
+iPhone Studio Camera - iOS Installation & Diagnostic Helper CLI
+Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
+Lead Architect: Moncayo
+"""
 
 from __future__ import annotations
 

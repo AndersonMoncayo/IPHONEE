@@ -1,4 +1,5 @@
 # iPhone Studio Camera (Direct USB 4K HEVC -> OBS Studio)
+**Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.**
 
 Solucion de nivel profesional en Windows con interfaz nativa estilo Apple Dark Graphite (`#0E0E10` / `#18181B` / `#0A84FF`), decodificacion acelerada por hardware GPU (Zero-Copy CUDA/D3D11VA), telemetria termica y de bateria en tiempo real, motor de audio broadcast WAV para OBS, controles remotos de optica y sensor iOS, y transmision directa a **OBS Virtual Camera** hasta **4K Ultra HD (3840x2160 @ 30fps)** y **Full HD 60fps** en **HEVC/H.265**, 100% estable, sin microcortes y sin software de terceros.
 
@@ -178,3 +179,11 @@ La ventana principal incorpora un panel de control con scroll suave por rueda de
 - **Registro de Diagnostico:** `C:\Users\MONCAYO\Desktop\iPhone\logs\crash_stderr.log`
 - **Carpeta de Capturas:** `C:\Users\MONCAYO\Desktop\iPhone\captures\`
 - **Autoprueba Rapida (CLI):** `C:\Users\MONCAYO\Desktop\iPhone\iPhoneCam.exe --self-test`
+
+---
+
+## Creditos y Autoria
+
+- **Arquitectura y Desarrollo Principal:** Moncayo
+- **Licencia:** MIT License - Copyright (c) 2026 Moncayo. Todos los derechos reservados.
+

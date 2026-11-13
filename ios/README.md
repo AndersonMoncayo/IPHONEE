@@ -1,4 +1,5 @@
 # iPhone Studio Camera - Aplicacion iOS
+**Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.**
 
 Este directorio contiene los recursos, utilidades de instalacion y codigo fuente nativo de la aplicacion de camara para iPhone (iOS 15.0 o superior).
 

@@ -1,4 +1,8 @@
-"""Apple-inspired dark Studio control window with zero-lag OpenCV preview and custom Canvas controls."""
+"""
+iPhone Studio Camera - Native Desktop Control Interface
+Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
+Lead Architect: Moncayo
+"""
 
 from __future__ import annotations
 
@@ -636,7 +640,7 @@ def run_studio_gui(
     _enable_dpi_awareness()
 
     root = tk.Tk()
-    root.title("iPhone Studio Camera")
+    root.title("iPhone Studio Camera • by Moncayo")
     root.configure(bg=BG_ROOT)
     root.geometry("1360x800")
     root.minsize(1020, 640)

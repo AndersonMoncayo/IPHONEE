@@ -43,7 +43,7 @@ struct ContentView: View {
                 Spacer()
 
                 HStack {
-                    Text("iPhone Studio Camera")
+                    Text("iPhone Studio Camera • by Moncayo")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.8))
                     Spacer()

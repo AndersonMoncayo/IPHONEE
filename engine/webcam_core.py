@@ -1,4 +1,8 @@
-"""Senior iPhone USB/Safari Direct Camera Engine -> Desktop Studio & OBS Virtual Camera (2K)."""
+"""
+iPhone Studio Camera - High-Performance 4K HEVC Direct Engine & OBS Bridge
+Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
+Lead Architect: Moncayo
+"""
 
 from __future__ import annotations
 
@@ -1799,7 +1803,7 @@ def json_dump_inline(obj: Any) -> str:
 
 
 def build_https_app(state: FrameRelayState, ca_cert_path: Path, width: int, height: int, fps: int) -> FastAPI:
-    app = FastAPI(title="iPhone Direct Camera HTTPS")
+    app = FastAPI(title="iPhone Direct Camera HTTPS • by Moncayo")
     ca_bytes = ca_cert_path.read_bytes()
     page_html = render_safari_capture_html(width, height, fps)
 
@@ -1827,7 +1831,7 @@ def build_https_app(state: FrameRelayState, ca_cert_path: Path, width: int, heig
 
 
 def build_local_preview_app(state: FrameRelayState, https_urls: list[str], preview_port: int) -> FastAPI:
-    app = FastAPI(title="iPhone Direct Camera Local OBS Feed")
+    app = FastAPI(title="iPhone Studio Camera Engine • by Moncayo")
     dash_html = render_dashboard_html(https_urls, preview_port)
 
     @app.get("/", response_class=HTMLResponse)

@@ -2,8 +2,11 @@
 name = "iphone-studio-camera"
 version = "2.0.0"
 edition = "2021"
-authors = ["iPhone Studio Camera Developers"]
-description = "High-priority native launcher and DirectShow/OBS bridge for iPhone Studio Camera"
+authors = ["Moncayo"]
+description = "iPhone Studio Camera Engine • Engineered & Architected by Moncayo"
+homepage = "https://github.com/moncayo/iphone-studio-camera"
+repository = "https://github.com/moncayo/iphone-studio-camera"
+license = "MIT"
 
 [[bin]]
 name = "iPhoneCam"

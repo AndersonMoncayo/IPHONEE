@@ -1,4 +1,8 @@
-"""Persistent configuration schema, presets, and fast optical/tonal OpenCV pipeline."""
+"""
+iPhone Studio Camera - Optical Processor & Configuration Store
+Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
+Lead Architect: Moncayo
+"""
 
 from __future__ import annotations
 

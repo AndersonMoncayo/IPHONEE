@@ -1,5 +1,14 @@
 #![windows_subsystem = "windows"]
 
+// ==============================================================================
+// iPhone Studio Camera - High Priority Launcher & DirectShow Bridge
+// Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
+// ==============================================================================
+
+pub const AUTHOR: &str = "Moncayo";
+pub const COPYRIGHT: &str = "Copyright (c) 2026 Moncayo. All Rights Reserved.";
+pub const SIGNATURE: &str = "IPHONE_STUDIO_CAMERA_BY_MONCAYO_PRO_V2";
+
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::os::windows::process::CommandExt;
@@ -75,6 +84,14 @@ fn main() {
     };
 
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-v") {
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS); }
+        println!("iPhone Studio Camera v2.0.0");
+        println!("{}", SIGNATURE);
+        println!("{}", COPYRIGHT);
+        println!("Author: {}", AUTHOR);
+        std::process::exit(0);
+    }
     let is_cli = args.iter().any(|a| a == "--self-test" || a == "--help" || a == "-h");
     let is_no_gui = args.iter().any(|a| a == "--no-gui");
 
@@ -142,10 +159,11 @@ fn main() {
         }
     }
 
-    let mutex_name = to_wide("Local\\iPhoneStudioCamLauncherMutex");
+    let mutex_name = to_wide("Local\\iPhoneStudioCamLauncherMutex_by_Moncayo");
     let _mutex = unsafe { CreateMutexW(core::ptr::null_mut(), 1, mutex_name.as_ptr()) };
     if unsafe { GetLastError() } == 183 {
         let titles = [
+            to_wide("iPhone Studio Camera • by Moncayo"),
             to_wide("iPhone Studio Camera"),
             to_wide("iPhone Direct Camera (1920x1080)"),
             to_wide("iPhone Direct Camera (OBS 2K)"),
