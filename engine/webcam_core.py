@@ -2811,13 +2811,6 @@ def _run_engine() -> int:
         except Exception:
             pass
 
-        # Autocierre de app en iPhone y bloqueo de pantalla para cero consumo de bateria
-        try:
-            active_serial = getattr(state, "active_serial", None) or args.udid
-            teardown_ios_device(serial=active_serial, timeout_s=2.5)
-        except Exception as td_err:
-            LOG.debug("Aviso teardown dispositivo: %s", td_err)
-
         LOG.info("Sesion finalizada limpiamente")
     return 0
 
