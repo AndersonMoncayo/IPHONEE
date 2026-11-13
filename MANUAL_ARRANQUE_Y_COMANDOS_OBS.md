@@ -79,7 +79,7 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Error modal "El motor finalizo con codigo 1" al iniciar interfaz** | Referencia `BORDER` inexistente en el borde de miniatura de `canvas_thumb`. | Corregido a la constante de paleta `BORDER_SUBTLE` en `studio_ui.py`. |
 | **Latencia elevada (~253 ms / 3.9 FPS) con DeepFace activo** | Ejecucion de 5 modelos de FaceAnalysis en cada frame, warpAffine en todo el lienzo 2560x1440 e inferencia sincrona bloqueando el hilo de video. | Implementado el patron `AsyncLiveSwapper` de Deep-Live-Cam: detector ligero SCRFD en piramide escalada (640w), pegado rapido `_fast_paste_back` en <2 ms con mascara eliptica difusa precomputada, e inferencia Inswapper desacoplada en hilo GPU dedicado (~22 ms). Latencia de pipeline reducida a <18 ms (~60 FPS). |
 | **Error modal "El motor finalizo con codigo 1" al cerrar la ventana** | Excepcion no controlada en el bloque `finally` durante el cierre de sockets y liberacion de tensores CUDA. | Envuelto el cierre en `_run_engine()` con captura de excepciones determinista y retorno forzado de codigo 0 en salida de usuario. |
-| **Consumo de bateria del iPhone tras cerrar la aplicacion** | La aplicacion en iOS permanecia activa en primer plano y la pantalla encendida. | Implementado protocolo DVT `ProcessControl.kill` y senal `com.apple.springboard.lock` via `NotificationProxyService` para matar la app y bloquear la pantalla de inmediato al salir de `iPhoneCam.exe`. |
+| **Peticion manual de desbloqueo al abrir el .exe** | Al forzar la muerte del proceso en iOS y bloquear la pantalla al salir, el puerto 4699 se cerraba y la seguridad de iOS 16 cortaba DVT TLS, exigiendo desbloquear con la mano cada vez. | Eliminado el teardown forzado al salir. La app en iOS permanece en reposo escuchando en el puerto 4699 mientras se mantiene conectada por USB, permitiendo reconectar de un solo golpe en 0.2s sin tocar el telefono. |
 
 ---
 
@@ -89,28 +89,30 @@ El sistema cuenta con un motor neuronal de reemplazo facial en tiempo real acele
 
 ### Procedimiento de Activacion
 1. En la ventana de control `iPhone Studio Camera • by Moncayo`, dirigirse a la cuarta pestana: **DeepFace IA**.
-2. Hacer clic en **Cargar Fotografia de Identidad...** y seleccionar una foto nitida y frontal de la persona objetivo (`.jpg`, `.png`, `.webp`). La interfaz confirmara la carga mostrando la miniatura del rostro analizado.
+2. La identidad facial objetivo se encuentra preconfigurada de fábrica en `config.json` con la imagen de referencia. Si se desea cambiar, hacer clic en **Cargar Fotografia de Identidad...** y seleccionar un nuevo rostro.
 3. Activar el interruptor **Activar DeepFace IA**.
-4. El motor cargara los modelos neuronales en GPU de forma automatica (estado: *Activo en GPU a ~60 FPS*).
+4. El motor cargara los modelos neuronales en GPU de forma automatica (rendimiento medido: 22-27 ms de swap, 30 FPS continuos).
 5. En OBS Studio, tanto el driver DirectShow (`Iriun Webcam`) como `OBS Virtual Camera` y la URL multimedia reflejaran el rostro transformado de forma imperceptible y sin retraso.
 
-### Parametros de Indetectabilidad
-- **Reinyeccion de Poros:** Ajusta el nivel de transferencia de la textura y grano de alta frecuencia de la piel original (valor recomendado: `0.65`). Evita el aspecto de cutis plastico artificial.
-- **Preservar Expresion Bucal:** Mantiene la articulacion real, labios internos y dientes del usuario para garantizar sincronia labial creible al hablar (activado por defecto).
-- **Proteccion de Oclusiones:** Previene deformaciones cuando una mano, gafas o microfono pasan delante del rostro (activado por defecto).
+### Parametros Preconfigurados de Fabrica (Senior Architecture)
+- **Zoom Optico Puro (hw_zoom = 1.0):** El sensor opera en resolucion nativa 1:1 (2560x1440). Queda prohibido el zoom digital de sensor (4.0x) que producia ampliacion extrema x4.6 y degradacion visual.
+- **Preservar Expresion Bucal (faceswap_preserve_mouth = false):** Desactivado por defecto. Inswapper genera la totalidad de la boca, labios y dientes de forma armonica y sintetica. Al abrir la boca o girar la cabeza, se erradica cualquier desfiguracion o desgarro mandibular.
+- **Seguimiento One-Euro Acelerado (beta = 15.0, min_cutoff = 1.5):** Erradica el arrastre temporal y el retraso en movimientos bruscos de cabeza.
+- **Roll-off de Angulo Extremo (Yaw Protection):** El motor atenua la opacidad automaticamente si el giro lateral supera los 45-50 grados, impidiendo artefactos grotescos en perfil completo.
+- **Reinyeccion de Poros (faceswap_grain_reinject = 0.35):** Preserva el micro-grano de piel y poros de la camara original sobre la textura sintetica.
 
 ### Garantia de Cero Overhead (Bypass)
 Cuando el interruptor **Activar DeepFace IA** se encuentra desactivado, los grafos neuronales se mantienen inactivos y el pipeline opera en ruta critica pura Zero-Copy NV12 directamente a la memoria de video sin consumo de CPU ni GPU adicional.
 
 ---
 
-## 6. Teardown Automatico del iPhone al Salir (Ahorro Total de Bateria)
+## 6. Ciclo de Vida Continuo de Estudio (Zero-Touch iPhone)
 
-Al cerrar `iPhoneCam.exe` (sea pulsando la 'X' de la ventana, la tecla `Q` / `Esc`, o finalizando el proceso):
-1. **Terminacion de Proceso en iOS:** A traves del canal DVT Instruments sobre USB, se invoca `ProcessControl.kill(pid)` para finalizar de forma inmediata el proceso de la camara (`iriun.usb.webcam` / `com.moncayo.iPhoneStudioCam`).
-2. **Bloqueo Inmediato de Pantalla:** Se despacha la directiva de sistema `com.apple.springboard.lock` mediante `NotificationProxyService`. La pantalla del iPhone se apaga instantaneamente y el dispositivo queda bloqueado.
-3. **Liberacion de Aserciones de Energia:** Se desactivan las aserciones `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep`.
-4. **Cero Consumo de Bateria:** El iPhone entra en estado de reposo profundo (deep sleep) sin requerir ninguna interaccion manual sobre el telefono.
+Para lograr una operacion transparente en produccion donde el operador no tenga que interactuar fisicamente con el telefono:
+1. **Daemon Residente:** Al cerrar `iPhoneCam.exe`, la computadora desconecta limpiamente el socket USB pero NO mata el proceso en iOS. El daemon en el iPhone pasa a estado de reposo esperando nueva conexion en el puerto `4699`.
+2. **Alimentacion Permanente:** Conectado por USB a la PC, el dispositivo se mantiene al 100% de bateria con temperatura controlada (30-33 C).
+3. **Arranque Inmediato:** Al hacer doble clic en `iPhoneCam.exe`, la conexion se establece en menos de 200 ms sin tocar la pantalla ni requerir desbloqueo manual.
+4. **Configuracion Requerida en iOS:** En el iPhone, ir a **Ajustes > Pantalla y brillo > Bloqueo automatico** y fijarlo en **Nunca**.
 
 ---
 
@@ -120,10 +122,9 @@ La arquitectura de transmision incorpora el motor modular `ai_faceswap_v2.py` y 
 
 ### Mejoras Criticas Implementadas
 1. **Deteccion por ROI Dinamico (`faceswap_roi_detect`):** El detector SCRFD corre centrado en el area activa del rostro previo en vez de escalar todo el cuadro a baja resolucion. La resolucion efectiva se mantiene en 640 px para deteccion completa y 320 px para ROI, eliminando el jitter de landmarks.
-2. **Suavizado One-Euro (`faceswap_smooth`):** Filtra el micro-temblor de los 5 puntos faciales (`min_cutoff=1.5`, `beta=6.0`) sin introducir retardo en giros rapidos.
-3. **Vencimiento de Rostro con TTL (`faceswap_ttl_frames: 6`):** Erradica las "caras fantasmas". Si el usuario sale de cuadro o tapa la cara, el rostro sintético desaparece en maximo 6 cuadros (200 ms a 30 FPS).
-4. **Preservacion de Boca Real (`faceswap_preserve_mouth`):** Los labios y cavidad bucal reales del operador se superponen en el cuadro actual, eliminando el desfase perceptual entre audio y articulacion.
-5. **Correccion de Color LAB (`faceswap_color_match`):** Adapta la iluminacion y temperatura de la foto origen a las variaciones de luz ambiental del iPhone.
-6. **Mascara con Taper Suave (`faceswap_edge_taper: 0.06`):** Hace converger el valor alfa exactamente a 0 en el borde del recorte de 128 px, suprimiendo cualquier contorno rectangular visible.
-7. **Invalidacion de Cache MJPEG:** Sincronizacion directa via `faceswap.last_applied` en `push_raw_bgr`, asegurando que tanto OBS DirectShow como el stream web HTTP muestren el cuadro procesado.
-8. **OSD de Diagnostico en Vivo (`debug_osd: true`):** Muestra sobre el video la tasa real de FPS, tiempo de inferencia GPU y porcentaje de cuadros repetidos.
+2. **Suavizado One-Euro (`faceswap_smooth`):** Filtra el micro-temblor de los 5 puntos faciales (`min_cutoff=1.5`, `beta=15.0`) sin introducir retardo en giros rapidos.
+3. **Vencimiento de Rostro con TTL (`faceswap_ttl_frames: 6`):** Erradica las "caras fantasmas". Si el usuario sale de cuadro o tapa la cara, el rostro sintetico desaparece en maximo 6 cuadros (200 ms a 30 FPS).
+4. **Correccion de Color LAB (`faceswap_color_match`):** Adapta la iluminacion y temperatura de la foto origen a las variaciones de luz ambiental del iPhone.
+5. **Mascara con Taper Suave (`faceswap_edge_taper: 0.06`):** Hace converger el valor alfa exactamente a 0 en el borde del recorte de 128 px, suprimiendo cualquier contorno rectangular visible.
+6. **Invalidacion de Cache MJPEG:** Sincronizacion directa via `faceswap.last_applied` en `push_raw_bgr`, asegurando que tanto OBS DirectShow como el stream web HTTP muestren el cuadro procesado.
+7. **Telemetria Honesta en UI:** El panel refleja mediciones reales del frame-rate, tiempo de inferencia GPU y factor de ampliacion de encuadre en tiempo real.
