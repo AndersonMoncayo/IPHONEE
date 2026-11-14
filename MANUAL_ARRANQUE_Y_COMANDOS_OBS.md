@@ -82,27 +82,28 @@ Para transmitir el sonido del microfono del iPhone con resolucion de estudio (48
 | **Peticion manual de desbloqueo al abrir el .exe** | Al forzar la muerte del proceso en iOS y bloquear la pantalla al salir, el puerto 4699 se cerraba y la seguridad de iOS 16 cortaba DVT TLS, exigiendo desbloquear con la mano cada vez. | Eliminado el teardown forzado al salir. La app en iOS permanece en reposo escuchando en el puerto 4699 mientras se mantiene conectada por USB, permitiendo reconectar de un solo golpe en 0.2s sin tocar el telefono. |
 | **Boton 'Reconectar USB' congelado en "Reinicio manual de conexion USB solicitado..."** | El evento `usb_force_reconnect_event` solo se consultaba en el bucle de streaming activo; en STANDBY el hilo quedaba atrapado en bucles DVT de 7.0s y sockets bloqueados. Ademas, procesos zombis en segundo plano retenian el mutex del lanzador Rust. | Incorporado `usb_reconnect_trigger = threading.Event()` con aborto forzado e instantaneo de sockets USB, disparo inmediato de reintento en <1 ms, reduccion de timeout DVT a 1.2s unico con `kill_existing=True`, pulsos de despertar a SpringBoard, y cierre forzado determinista con `os._exit(code)` que erradica procesos zombi. |
 | **Apagado no deseado de pantalla durante transmisiones largas** | La asercion `PreventUserIdleDisplaySleep` se encontraba desactivada, provocando que tras el tiempo de inactividad de iOS la pantalla se apague y corte la conexion. | Reactivada la asercion `PreventUserIdleDisplaySleep` en conexion usbmux desacoplada junto con `PreventUserIdleSystemSleep`, garantizando que la pantalla y los sensores del iPhone permanezcan despiertos mientras haya transmision activa. |
-| **Comportamiento de Arranque y Teardown en iOS 16.7.16 (DVT vs Sleep)** | En iOS 16, cuando la pantalla esta en reposo (0 nits), el kernel suspende el subsistema Instruments/DVT, provocando TimeoutError. Si se usa `com.apple.springboard.lock` al salir, el proximo inicio requiere encender el display. | Implementado control dual configurable via `ios_lock_on_exit`: si es true, mata `iriun.usb.webcam` y bloquea la pantalla con `com.apple.springboard.lock`. Si es false (Modo Zero-Touch con Auto-Bloqueo 'Nunca'), mantiene el enlace directo listo para reconexion en <0.2s sin tocar el iPhone. |
+| **Comportamiento de Arranque y Teardown en iOS 16.7.16 (DVT vs Sleep)** | En iOS 16, cuando la pantalla esta en reposo (captura negra), Instruments/DVT arroja TimeoutError (HIPOTESIS: el kernel de iOS suspende o limita el daemon de Instruments mientras el display esta en reposo). Si se usa `com.apple.springboard.lock` al salir, el proximo inicio requiere encender el display. | Implementado control dual configurable via `ios_lock_on_exit`: si es true, mata `iriun.usb.webcam` y bloquea la pantalla con `com.apple.springboard.lock`. Si es false (Modo Zero-Touch con Auto-Bloqueo 'Nunca'), mantiene el socket USB residente para reconexion sin tocar el iPhone. |
 
 ---
 
 ## 5. Arquitectura de Ciclo de Vida USB y Diagnostico iOS 16.7.16
 
-### Diagnostico de Hardware y Restricciones del Kernel de Apple
+### Diagnostico y Restricciones de Hardware
 En iOS 16.7.16 (Build 20H392, iPhone 8 GSM), las pruebas operacionales arrojan los siguientes resultados deterministas:
-- **DVT Launch con pantalla apagada (0 nits):** Falla sistematicamente por `TimeoutError` tras agotar el tiempo limite. El kernel de Apple inhabilita la comunicacion con el daemon de Instruments (`ProcessControl`) mientras el controlador de pantalla este suspendido.
-- **WDA (WebDriverAgent):** No se encuentra instalado en el dispositivo. Instalar WDA en Windows requiere firma periodica con cuenta de desarrollador Apple no disponible.
-- **Teardown (`com.apple.springboard.lock`):** Apaga la pantalla del iPhone a 0 nits de forma inmediata y mantiene el bus usbmuxd/lockdown activo (a diferencia de `diagnostics sleep` que apaga el controlador USB).
-- **PowerAssertions:** El subsistema acepta exitosamente `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep` en conexiones usbmux desacopladas, impidiendo que el iPhone se apague mientras la camara transmite a OBS.
+- **DVT Launch con pantalla apagada (captura negra):** Falla sistematicamente por `TimeoutError` tras agotar el tiempo limite (10.02s en prueba aislada). *HIPOTESIS:* el kernel de iOS suspende o desconecta el daemon de Instruments (`ProcessControl`) mientras el controlador de pantalla este suspendido.
+- **WDA (WebDriverAgent):** No se encuentra instalado en el dispositivo (`InstallationProxyService` arroja lista vacia). Instalar WDA en Windows requiere firma periodica con cuenta de desarrollador Apple no disponible.
+- **Teardown (`com.apple.springboard.lock`):** Pasa la pantalla del iPhone a captura negra `((0, 0), (0, 0), (0, 0))` de forma inmediata y mantiene el bus usbmuxd/lockdown activo (a diferencia de `diagnostics sleep` que apaga el controlador USB fisico).
+- **PowerAssertions:** El subsistema acepta exitosamente `PreventUserIdleSystemSleep` y `PreventUserIdleDisplaySleep` en conexiones usbmux desacopladas.
+- **Elevacion de Administrador (runas en Windows):** Verificado como INNECESARIO. El bus usbmuxd, la memoria compartida DirectShow (`Global\242C35CFE1974E5AB3C65625F6B417DD`), eventos Win32 y memoria OBS funcionan en usuario estandar. Se elimino la solicitud obligatoria de UAC en el lanzador Rust `iPhoneCam.exe`.
 
 ### Comparativa de Modos Operacionales
 1. **Modo A (Maximo Ahorro / Bloqueo en Salida - `ios_lock_on_exit: true`):**
-   - **Al cerrar:** Se termina el proceso `iriun.usb.webcam` en iOS y se apaga la pantalla (`com.apple.springboard.lock`).
-   - **Al abrir:** Requiere tocar la pantalla o pulsar el boton de inicio una vez. Al iluminarse el display, `iPhoneCam.exe` conecta en <0.8s, lanza la app y transmite a OBS.
+   - **Al cerrar:** Se termina el proceso `iriun.usb.webcam` en iOS y la pantalla se bloquea (`com.apple.springboard.lock`, captura negra).
+   - **Al abrir:** Requiere pulsar el boton de inicio o tocar la pantalla para sacarla de reposo. Al iluminarse el display, `iPhoneCam.exe` lanza la app via DVT y decodifica el stream a OBS.
 2. **Modo B (Zero-Touch Permanente - `ios_lock_on_exit: false` + Auto-Bloqueo 'Nunca'):**
-   - **En el iPhone:** Fijar **Ajustes > Pantalla y brillo > Bloqueo automatico** en **Nunca** y bajar el brillo al minimo.
+   - **En el iPhone:** Fijar **Ajustes > Pantalla y brillo > Bloqueo automatico** en **Nunca** y deslizar el brillo al minimo.
    - **Al cerrar:** Se corta el stream de OBS y se cierra la app, pero la pantalla no se bloquea.
-   - **Al abrir:** El puerto USB 4699 conecta en **0.05 a 0.2 segundos** sin tocar el telefono jamas.
+   - **Al abrir:** Conecta directamente al puerto de streaming sin tocar el telefono.
    - **Compromiso:** La pantalla LCD permanece encendida con brillo tenue. No hay consumo de bateria ya que el equipo esta conectado permanentemente por USB a la PC al 100% de carga.
 
 ---

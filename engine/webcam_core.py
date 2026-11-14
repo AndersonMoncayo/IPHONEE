@@ -26,6 +26,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
 
+PROCESS_START_PERF = time.perf_counter()
+
 import av
 import cv2
 import numpy as np
@@ -1255,7 +1257,13 @@ class FrameRelayState:
             is_first_frame = (self.frames_received == 0)
         tw, th = int(cfg["width"]), int(cfg["height"])
         if is_first_frame:
-            LOG.info("Primer frame decodificado: resolucion nativa sensor=%sx%s (salida configurada=%sx%s) fuente=%s ZeroCopy=%s", sw, sh, tw, th, source_label, skip_sink)
+            startup_latency = time.perf_counter() - PROCESS_START_PERF
+            LOG.info("Primer frame decodificado: resolucion nativa sensor=%sx%s (salida configurada=%sx%s) fuente=%s ZeroCopy=%s (latencia_arranque=%.3f s)", sw, sh, tw, th, source_label, skip_sink, startup_latency)
+            try:
+                LOG_DIR.mkdir(parents=True, exist_ok=True)
+                (LOG_DIR / "last_startup_latency.txt").write_text(f"{startup_latency:.4f}\n", encoding="utf-8")
+            except Exception:
+                pass
 
         if cfg.get("blank"):
             out_bgr = np.full((th, tw, 3), (8, 10, 14), dtype=np.uint8)

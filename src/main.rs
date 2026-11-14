@@ -92,12 +92,15 @@ fn main() {
     let is_cli = args.iter().any(|a| a == "--self-test" || a == "--help" || a == "-h");
     let is_no_gui = args.iter().any(|a| a == "--no-gui");
 
-    let is_admin = unsafe { IsUserAnAdmin() } != 0;
-    if !is_admin && !is_cli {
+    // Autoelevacion removida: verificada innecesaria para usbmuxd, memoria compartida DirectShow y OBS en Windows/iOS 16.
+    // Solo si el usuario pasa explicitamente --elevate se solicita UAC.
+    let force_elevate = args.iter().any(|a| a == "--elevate");
+    if force_elevate && unsafe { IsUserAnAdmin() } == 0 {
         if let Ok(current_exe) = env::current_exe() {
             let verb = to_wide("runas");
             let file = to_wide(current_exe.to_str().unwrap_or_default());
-            let joined_args = args.iter().map(|a| format!("\"{}\"", a)).collect::<Vec<_>>().join(" ");
+            let filtered_args: Vec<_> = args.iter().filter(|a| *a != "--elevate").map(|a| format!("\"{}\"", a)).collect();
+            let joined_args = filtered_args.join(" ");
             let params = to_wide(&joined_args);
             let dir = to_wide(exe_dir.to_str().unwrap_or_default());
             let res = unsafe {
