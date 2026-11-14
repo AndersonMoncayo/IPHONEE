@@ -1075,7 +1075,7 @@ class FrameRelayState:
     def request_usb_reconnect(self) -> None:
         self.usb_force_reconnect_event.set()
         self.usb_reconnect_trigger.set()
-        self.set_status("Reiniciando enlace USB con el iPhone...")
+        self.set_status("Reiniciando enlace USB y buscando iPhone...")
         with self._usb_tx_lock:
             sock = self._usb_sock
             if sock is not None:
@@ -2190,11 +2190,14 @@ async def try_connect_usb_device(
 
     if not is_screen_on:
         if state is not None:
-            state.set_status("iPhone con pantalla apagada. Toca la pantalla o presiona Inicio para conectar...")
+            state.set_status("iPhone en reposo. Presiona Inicio o boton lateral para conectar...")
         LOG.info("iPhone con pantalla apagada. Esperando a que el usuario encienda la pantalla...")
         t_wait_wake = time.perf_counter()
         while time.perf_counter() - t_wait_wake < 120.0:
-            await asyncio.sleep(0.35)
+            if state is not None and (state.usb_force_reconnect_event.is_set() or state.usb_reconnect_trigger.is_set()):
+                LOG.info("Reconexion USB manual recibida durante espera de pantalla")
+                break
+            await asyncio.sleep(0.4)
             try:
                 ld_chk = await create_using_usbmux(serial=target.serial)
                 shot = await ScreenshotService(ld_chk).take_screenshot()
@@ -2208,8 +2211,8 @@ async def try_connect_usb_device(
                     break
             except Exception:
                 pass
-        if not is_screen_on:
-            raise RuntimeError("Tiempo de espera agotado: la pantalla del iPhone continua apagada")
+        if not is_screen_on and (state is None or not (state.usb_force_reconnect_event.is_set() or state.usb_reconnect_trigger.is_set())):
+            raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar")
 
     # 5. Pulsos de activacion a SpringBoard antes de DVT launch
     try:
@@ -2236,18 +2239,16 @@ async def try_connect_usb_device(
                 async with DvtProvider(ld_dvt) as dvt:
                     async with ProcessControl(dvt) as pc:
                         pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
-                        if pid:
-                            LOG.info("Ciclo %d/3: Proceso %s ya corriendo con PID %s", cycle, bundle_id, pid)
-                            if cycle > 1:
-                                LOG.info("Ciclo %d: matando PID %s previo para forzar reinicio limpio...", cycle, pid)
+                        if pid and cycle > 1:
+                            LOG.info("Ciclo %d: matando PID %s previo para forzar reinicio limpio...", cycle, pid)
+                            try:
                                 await pc.kill(pid)
-                                await asyncio.sleep(0.3)
-                                await pc.launch(bundle_id, kill_existing=False)
-                                LOG.info("Ciclo %d: relanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
-                        else:
-                            LOG.info("Ciclo %d/3: Proceso no activo. Lanzando %s via Instruments DVT...", cycle, bundle_id)
-                            await pc.launch(bundle_id, kill_existing=False)
-                            LOG.info("Ciclo %d: lanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
+                                await asyncio.sleep(0.2)
+                            except Exception:
+                                pass
+                        LOG.info("Ciclo %d/3: Lanzando %s via Instruments DVT...", cycle, bundle_id)
+                        await pc.launch(bundle_id, kill_existing=False)
+                        LOG.info("Ciclo %d: lanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
                         launched = True
         except Exception as exc:
             dur = time.perf_counter() - t_dvt_start
