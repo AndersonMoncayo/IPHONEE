@@ -5,6 +5,7 @@ Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import io
 import statistics
@@ -247,35 +248,103 @@ async def run_scenario_dvt_screen_on(target: Any, runs: int = 5) -> dict[str, An
 
 
 async def test_power_assertion_live(serial: str) -> dict[str, Any]:
-    """Prueba 2: Power Assertion durante 3 minutos con captura cada 30s."""
-    print("\n--- Iniciando Prueba 2: Power Assertion PreventUserIdleDisplaySleep (3 min) ---")
+    """Prueba 2: Power Assertion durante 3 minutos con captura cada 30s precedida de un CONTROL sin asercion."""
+    print("\n==================================================================")
+    print("--- INICIANDO PRUEBA DE POWER ASSERTION CON CONTROL PREVIO ---")
+    print("==================================================================")
     ld_cfg = await create_using_usbmux(serial=serial)
 
-    # Regla estricta: leer valor original de SBAutoDimTime y restaurar en finally
+    # 1. Regla estricta: leer valor original de SBAutoDimTime y restaurar en finally
     orig_val = None
     had_orig_val = False
     try:
         orig_val = await ld_cfg.get_value(key="SBAutoDimTime", domain="com.apple.SpringBoard")
         had_orig_val = True
-        print(f"  Valor previo de SBAutoDimTime: {orig_val}")
+        print(f"  [CONFIG] Valor previo de SBAutoDimTime en lockdown: {orig_val}")
     except Exception:
         had_orig_val = False
-        print("  SBAutoDimTime no estaba fijado previamente en el dominio de lockdown (estado original: default/unset).")
+        print("  [CONFIG] SBAutoDimTime no estaba fijado previamente en lockdown (estado original: default/unset).")
 
     try:
+        # Intentar fijar SBAutoDimTime = 30
         try:
             await ld_cfg.set_value(30, key="SBAutoDimTime", domain="com.apple.SpringBoard")
-            print("  Configurado transitoriamente SBAutoDimTime = 30 segundos para la prueba.")
+            print("  [CONFIG] Configurado transitoriamente SBAutoDimTime = 30 segundos via lockdown.")
         except Exception as e:
-            print("  Aviso SBAutoDimTime:", e)
+            print("  [CONFIG] Aviso al intentar fijar SBAutoDimTime:", e)
 
-        # Verificar estado inicial con conexion independiente
+        # -------------------------------------------------------------
+        # FASE 0: VERIFICACION DE ESTADO INICIAL PARA EL CONTROL
+        # -------------------------------------------------------------
         awake, ext = await is_screen_awake(serial)
         if not awake:
-            print("  Pantalla en captura negra. Se requiere que el usuario la encienda para iniciar el test.")
-            return {"status": "NO VERIFICADO", "reason": "Pantalla estaba apagada al iniciar"}
+            print("\n  [CONTROL PREVIO] La pantalla esta actualmente en CAPTURA NEGRA.")
+            print("  Por favor, enciende la pantalla del iPhone (toca la pantalla o presiona Inicio)...")
+            t_w = time.perf_counter()
+            while time.perf_counter() - t_w < 60.0:
+                await asyncio.sleep(0.5)
+                awake, ext = await is_screen_awake(serial)
+                if awake:
+                    print(f"  [CONTROL PREVIO] Pantalla encendida detectada! (Extrema: {ext})")
+                    break
+            if not awake:
+                return {"status": "NO VERIFICADO", "reason": "No se encendio la pantalla para el control previo"}
 
-        print("  Pantalla encendida confirmada. Creando asercion PreventUserIdleDisplaySleep...")
+        # -------------------------------------------------------------
+        # FASE 1: CONTROL SIN ASERCION (Verificar que se apaga a los 30s)
+        # -------------------------------------------------------------
+        print("\n--- FASE 1: CONTROL SIN ASERCION (Verificar auto-apagado a 30s) ---")
+        print("  Esperando hasta 45 segundos SIN tocar el iPhone y SIN asercion activa...")
+        t_ctrl_start = time.perf_counter()
+        dimmed_in_control = False
+        while time.perf_counter() - t_ctrl_start < 45.0:
+            await asyncio.sleep(5.0)
+            is_on, ext = await is_screen_awake(serial)
+            elapsed = time.perf_counter() - t_ctrl_start
+            print(f"    Control T+{elapsed:.1f}s: Pantalla {'ENCENDIDA' if is_on else 'CAPTURA NEGRA'}")
+            if not is_on:
+                dimmed_in_control = True
+                print(f"  [CONTROL EXITOSO] Verificado: la pantalla se apago sola a los {elapsed:.1f}s sin asercion.")
+                break
+
+        if not dimmed_in_control:
+            print("\n  [AVISO CONTROL]: La pantalla sigue encendida tras 45s.")
+            print("  El ajuste SBAutoDimTime via lockdown NO se aplica dinamicamente en caliente en iOS 16 sin reinicio de SpringBoard.")
+            print("  -> ACCION REQUERIDA: En el iPhone ve a Ajustes -> Pantalla y brillo -> Bloqueo automatico")
+            print("     y selecciona '30 segundos' manualmente.")
+            print("  Esperando a que la pantalla se apague sola tras fijar el ajuste manual (max 60s)...")
+            t_manual_wait = time.perf_counter()
+            while time.perf_counter() - t_manual_wait < 60.0:
+                await asyncio.sleep(5.0)
+                is_on, ext = await is_screen_awake(serial)
+                if not is_on:
+                    dimmed_in_control = True
+                    print(f"  [CONTROL CONFIRMADO] Pantalla apagada tras {time.perf_counter() - t_manual_wait:.1f}s de espera manual.")
+                    break
+            if not dimmed_in_control:
+                return {
+                    "status": "NO VERIFICADO",
+                    "reason": "Control previo fallido: la pantalla no se apago por si sola a los 30s",
+                }
+
+        # -------------------------------------------------------------
+        # FASE 2: PRUEBA CON ASERCION (PreventUserIdleDisplaySleep)
+        # -------------------------------------------------------------
+        print("\n--- FASE 2: PRUEBA CON ASERCION (PreventUserIdleDisplaySleep) ---")
+        print("  La pantalla esta apagada (comprobado en control).")
+        print("  Por favor, enciende la pantalla del iPhone ahora (toca la pantalla o presiona Inicio)...")
+        t_wake = time.perf_counter()
+        awake2 = False
+        while time.perf_counter() - t_wake < 60.0:
+            await asyncio.sleep(0.5)
+            awake2, ext = await is_screen_awake(serial)
+            if awake2:
+                print(f"  Pantalla encendida detectada! (Extrema: {ext})")
+                break
+        if not awake2:
+            return {"status": "NO VERIFICADO", "reason": "No se encendio la pantalla para la prueba con asercion"}
+
+        print("  Creando asercion PreventUserIdleDisplaySleep...")
         ld_pa = await create_using_usbmux(serial=serial)
         pa = PowerAssertionService(ld_pa)
         checkpoints: list[dict[str, Any]] = []
@@ -293,18 +362,25 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
                         print("    FALLO: La pantalla se apago a pesar de la asercion activa.")
                         return {"status": "NO VERIFICADO", "checkpoints": checkpoints, "sustained": False}
 
+            print("\n--- FASE 3: VERIFICACION POST-LIBERACION ---")
             print("  Asercion liberada (cierre de conexion). Esperando 45s para verificar apagado automatico (Auto-Lock 30s)...")
             await asyncio.sleep(45.0)
             is_on_after, ext_after = await is_screen_awake(serial)
             print(f"  T+225s (sin asercion): Pantalla {'ENCENDIDA' if is_on_after else 'CAPTURA NEGRA'} | Extrema = {ext_after}")
 
             sustained = all(c["is_on"] for c in checkpoints)
-            auto_dim_worked = not is_on_after
+            auto_dimmed_worked = not is_on_after
+
+            print("\nResultado Power Assertion:")
+            print(f"  Control previo apagado: {dimmed_in_control}")
+            print(f"  Mantuvo encendida 3 min: {sustained}")
+            print(f"  Se apago sola al liberar: {auto_dimmed_worked}")
 
             return {
-                "status": "VERIFICADO" if (sustained and auto_dim_worked) else "NO VERIFICADO",
+                "status": "VERIFICADO" if (sustained and auto_dimmed_worked) else "NO VERIFICADO",
+                "control_passed": dimmed_in_control,
                 "sustained_3min": sustained,
-                "auto_dimmed_after_release": auto_dim_worked,
+                "auto_dimmed_after_release": auto_dimmed_worked,
                 "checkpoints": checkpoints,
                 "extrema_after": ext_after,
             }
@@ -317,20 +393,29 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
             ld_rest = await create_using_usbmux(serial=serial)
             if had_orig_val:
                 await ld_rest.set_value(orig_val, key="SBAutoDimTime", domain="com.apple.SpringBoard")
-                print(f"  SBAutoDimTime restaurado con exito a su valor previo: {orig_val}")
+                print(f"  [CONFIG] SBAutoDimTime restaurado con exito a su valor previo: {orig_val}")
             else:
                 await ld_rest.remove_value(key="SBAutoDimTime", domain="com.apple.SpringBoard")
-                print("  SBAutoDimTime restaurado con exito (removido del dominio de lockdown, estado original).")
+                print("  [CONFIG] SBAutoDimTime restaurado con exito (removido del dominio de lockdown, estado original).")
         except Exception as rest_err:
-            print(f"  Aviso al restaurar SBAutoDimTime: {rest_err}")
+            print(f"  [CONFIG] Aviso al restaurar SBAutoDimTime: {rest_err}")
 
 
 async def main():
+    parser = argparse.ArgumentParser(description="Lifecycle Benchmark y Medicion de Latencia")
+    parser.add_argument(
+        "--only",
+        choices=["all", "hot", "dvt", "modeA", "power"],
+        default="all",
+        help="Ejecutar solo un escenario especifico (hot, dvt, modeA, power, o all)",
+    )
+    cli_args = parser.parse_args()
+
     devices = await usbmux.list_devices()
     usb_devs = [d for d in devices if d.is_usb] or devices
     if not usb_devs:
-        print("ERROR: No hay ningun iPhone conectado.")
-        return
+        print("ERROR: No hay ningun iPhone conectado via USB.")
+        sys.exit(1)
 
     target = usb_devs[0]
     ld = await create_using_usbmux(serial=target.serial)
@@ -340,29 +425,44 @@ async def main():
         pass
 
     awake, ext = await is_screen_awake(ld)
-    print(f"Dispositivo: {ld.identifier} (iOS {ld.product_version})")
-    print(f"Estado pantalla: {'ENCENDIDA' if awake else 'CAPTURA NEGRA'} (Extrema: {ext})")
+    print(f"Dispositivo detectado: {ld.identifier} (iOS {ld.product_version})")
+    print(f"Estado inicial pantalla: {'ENCENDIDA' if awake else 'CAPTURA NEGRA'} (Extrema: {ext})")
+    print(f"Modo seleccionado (--only): {cli_args.only}")
 
-    if awake:
-        # Si la pantalla esta encendida, podemos correr Escenario 1 y Escenario 2
-        res1 = await run_scenario_hot_4699(target, runs=5)
-        res2 = await run_scenario_dvt_screen_on(target, runs=5)
-        res_pa = await test_power_assertion_live(target.serial)
-        print("\n=== RESUMEN DE MEDICIONES ===")
-        print("Escenario 1 (4699 abierto):", res1)
-        print("Escenario 2 (DVT screen on):", res2)
-        print("Power Assertion (3 min):", res_pa)
-    else:
-        print("\nLa pantalla esta actualmente en CAPTURA NEGRA.")
-        print("Para medir Escenario 3 (Flujo Modo A: Pantalla apagada -> toque de usuario):")
-        print("Esperando a que el usuario toque la pantalla...")
+    if cli_args.only == "hot":
+        res = await run_scenario_hot_4699(target, runs=5)
+        print("\n=== RESUMEN ESCENARIO 1 (HOT 4699) ===")
+        print(res)
+    elif cli_args.only == "dvt":
+        if not awake:
+            print("AVISO: Para Escenario 2 (DVT), la pantalla debe estar encendida y en el Inicio (SpringBoard).")
+            print("Por favor enciende y desbloquea el iPhone al Inicio.")
+        res = await run_scenario_dvt_screen_on(target, runs=5)
+        print("\n=== RESUMEN ESCENARIO 2 (DVT SCREEN ON) ===")
+        print(res)
+    elif cli_args.only == "power":
+        res = await test_power_assertion_live(target.serial)
+        print("\n=== RESUMEN PRUEBA POWER ASSERTION ===")
+        print(res)
+    elif cli_args.only == "modeA":
+        # Flujo Modo A
+        if awake:
+            print("Pantalla encendida. Bloqueando pantalla para preparar medicion de Modo A...")
+            try:
+                ld_lock = await create_using_usbmux(serial=target.serial)
+                async with NotificationProxyService(ld_lock) as np:
+                    await np.notify_post("com.apple.springboard.lock")
+                await asyncio.sleep(1.0)
+            except Exception as e:
+                print("Aviso al bloquear:", e)
+        print("\nPantalla bloqueada. Esperando a que el usuario toque la pantalla o presione el boton Inicio...")
         t_listen_start = time.perf_counter()
         while time.perf_counter() - t_listen_start < 60.0:
             await asyncio.sleep(0.3)
             is_on, ext = await is_screen_awake(target.serial)
             if is_on:
                 t_touch = time.perf_counter()
-                print(f"\n[EVENTO REGISTRADO] Pantalla encendida por toque del usuario! (Extrema: {ext})")
+                print(f"\n[EVENTO REGISTRADO] Pantalla encendida! (Extrema: {ext})")
                 print("Lanzando app y midiendo tiempo a primer frame decodificado...")
                 try:
                     ld_touch = await create_using_usbmux(serial=target.serial)
@@ -374,13 +474,27 @@ async def main():
                         async with ProcessControl(dvt) as pc:
                             await pc.launch(BUNDLE_ID, kill_existing=False)
                     t_first = await measure_single_frame_decode(target)
-                    total_latency = (time.perf_counter() - t_touch)
+                    total_latency = time.perf_counter() - t_touch
                     print(f"Primer frame decodificado tras toque! Latencia total: {total_latency:.4f} s (decode={t_first:.4f}s)")
                 except Exception as e:
                     print("Error en medicion post-toque:", e)
                 break
         else:
             print("Tiempo de espera agotado (60s sin toque).")
+    else:
+        # all
+        if awake:
+            res1 = await run_scenario_hot_4699(target, runs=5)
+            res2 = await run_scenario_dvt_screen_on(target, runs=5)
+            res_pa = await test_power_assertion_live(target.serial)
+            print("\n=== RESUMEN GENERAL ===")
+            print("Escenario 1 (4699 abierto):", res1)
+            print("Escenario 2 (DVT screen on):", res2)
+            print("Power Assertion (3 min):", res_pa)
+        else:
+            print("\nLa pantalla esta actualmente en CAPTURA NEGRA.")
+            print("Usa --only hot, --only dvt, --only modeA, o --only power para ejecutar pruebas individuales.")
+
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -70,6 +70,7 @@ CERT_DIR = ENGINE_DIR / "certs"
 CAPTURES_DIR = ROOT_DIR / "captures"
 LOG_DIR = ROOT_DIR / "logs"
 WORKER_PID_FILE = LOG_DIR / "worker.pid"
+TEARDOWN_DONE_FILE = LOG_DIR / "teardown.done"
 
 OBS_SHM_NAME = "OBSVirtualCamVideo"
 OBS_SHM_STATE_READY = 2
@@ -2764,11 +2765,17 @@ def teardown_ios_device(
     try:
         asyncio.run(asyncio.wait_for(_async_teardown(), timeout=timeout_s))
         LOG.info("iPhone liberado limpiamente.")
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            TEARDOWN_DONE_FILE.write_text("1", encoding="utf-8")
+        except Exception:
+            pass
     except Exception as exc:
         LOG.debug("Teardown iOS finalizo con: %s", exc)
 
 
 def _run_engine() -> int:
+    TEARDOWN_DONE_FILE.unlink(missing_ok=True)
     args = parse_args()
     cfg = load_config(CONFIG_PATH)
     if args.width is not None:

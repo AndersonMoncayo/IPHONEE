@@ -138,6 +138,8 @@ fn main() {
     let worker_pid_file = logs_dir.join("worker.pid");
     let launcher_log = logs_dir.join("session.log");
     let crash_log = logs_dir.join("crash_stderr.log");
+    let teardown_done_file = logs_dir.join("teardown.done");
+    let _ = fs::remove_file(&teardown_done_file);
 
     if !py_exe.exists() || !script.exists() {
         let err = format!(
@@ -235,15 +237,19 @@ fn main() {
     let _ = fs::remove_file(&pid_file);
 
     // Teardown idempotente garantizado: si el hijo cayo por crash nativo (ej. CUDA segfault o violacion de acceso),
-    // o cierre de consola, el lanzador ejecuta de forma idempotente el cierre de la app en iOS y el bloqueo.
-    let _ = Command::new(&py_exe)
-        .arg(&script)
-        .arg("--teardown")
-        .current_dir(&exe_dir)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    // o cierre de consola, el lanzador ejecuta de forma idempotente el cierre de la app en iOS y el bloqueo
+    // unicamente si el hijo no alcanzo a completar su teardown (evitando el teardown doble).
+    if !teardown_done_file.exists() {
+        let _ = Command::new(&py_exe)
+            .arg(&script)
+            .arg("--teardown")
+            .current_dir(&exe_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = fs::remove_file(&teardown_done_file);
 
     if exit_code != 0 && !is_no_gui {
         show_error(
