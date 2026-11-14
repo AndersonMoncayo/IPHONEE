@@ -2721,6 +2721,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-gui", action="store_true", help="Sin ventana grafica (solo OBS/HTTP)")
     parser.add_argument("--self-test", action="store_true", help="Valida TLS, QR y shm OBSVirtualCamVideo")
     parser.add_argument("--teardown", action="store_true", help="Ejecuta solo el desmontaje de iPhone (kill app y lock) y sale")
+    parser.add_argument("--no-elevate", action="store_true", help="Ejecuta sin solicitar UAC")
+    parser.add_argument("--elevate", action="store_true", help="Fuerza elevacion UAC")
     return parser.parse_args()
 
 

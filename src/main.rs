@@ -196,10 +196,15 @@ fn main() {
         .write(true)
         .truncate(true)
         .open(&crash_log);
+    let forward_args: Vec<_> = args.iter()
+        .filter(|a| *a != "--no-elevate" && *a != "--elevate")
+        .cloned()
+        .collect();
+
     let mut cmd = Command::new(&py_exe);
     cmd.arg("-u")
         .arg(&script)
-        .args(&args)
+        .args(&forward_args)
         .current_dir(&exe_dir)
         .env("IPHONE_CAM_LOG_NO_STDERR", "1")
         .env("IPHONE_CAM_EXE_START_NS", launcher_start_ns.to_string())
