@@ -157,6 +157,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "faceswap_interp": "linear",
     "faceswap_swapper_path": "",
     "debug_osd": False,
+    "ios_lock_on_exit": True,
 }
 
 _CONFIG_LOCK = threading.Lock()
@@ -261,6 +262,8 @@ def sanitize_config(raw: dict[str, Any]) -> dict[str, Any]:
         cfg["faceswap_swapper_path"] = str(raw.get("faceswap_swapper_path", "") or "")
     if "debug_osd" in raw:
         cfg["debug_osd"] = bool(raw["debug_osd"])
+    if "ios_lock_on_exit" in raw:
+        cfg["ios_lock_on_exit"] = bool(raw["ios_lock_on_exit"])
     return cfg
 
 

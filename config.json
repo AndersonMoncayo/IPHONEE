@@ -47,5 +47,6 @@
   "faceswap_edge_taper": 0.06,
   "faceswap_interp": "linear",
   "faceswap_swapper_path": "",
-  "debug_osd": false
+  "debug_osd": false,
+  "ios_lock_on_exit": true
 }

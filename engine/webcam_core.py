@@ -2098,13 +2098,16 @@ def _send_usb_handshake_and_format(
 async def try_connect_usb_device(
     udid: Optional[str], state: Optional[FrameRelayState] = None
 ) -> tuple[Any, socket.socket, int, str, str]:
-    """Locate any connected USB iPhone, wake USB camera sender if available, and open video socket."""
+    """Locate connected USB iPhone, verify DDI, launch camera app via DVT, and open video socket."""
+    # 1. Esperar dispositivo por USB
     devices = await usbmux.list_devices()
     usb_devices = [d for d in devices if d.is_usb] or devices
     if not usb_devices:
-        raise RuntimeError("No hay ningun iPhone conectado por USB")
+        raise RuntimeError("No hay ningun iPhone conectado por USB. Conecta el cable Lightning a la PC.")
 
     target = next((d for d in usb_devices if udid and d.matches_udid(udid)), usb_devices[0])
+
+    # Verificacion rapida: si el puerto 4699 ya esta abierto y escuchando, conectar directo (<0.05s)
     for _ in range(2):
         for port in USB_CAM_PORTS:
             mux = await usbmux.create_mux()
@@ -2115,48 +2118,58 @@ async def try_connect_usb_device(
                 return mux, sock, port, target.serial, "direct"
             except Exception:
                 await mux.close()
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.08)
 
-    try:
-        ld = await asyncio.wait_for(create_using_usbmux(serial=target.serial), timeout=2.5)
-    except Exception as exc:
-        raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar") from exc
+    # 2. Conectar Lockdown con reintentos
+    ld = None
+    for attempt in range(1, 4):
+        try:
+            ld = await asyncio.wait_for(create_using_usbmux(serial=target.serial), timeout=2.0)
+            break
+        except Exception as exc:
+            if attempt == 3:
+                raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar") from exc
+            await asyncio.sleep(0.2)
 
     if not ld.paired:
         raise RuntimeError("Toca 'Confiar en este ordenador' en la pantalla del iPhone")
 
-    # Asegurar DDI Developer montado antes de DvtProvider
+    # 3. Comprobar / asegurar DDI Developer montado
     try:
         await auto_mount(ld)
     except (AlreadyMountedError, Exception):
         pass
 
-    # Enviar pulsos de activacion a SpringBoard antes de DVT launch
+    # Pulsos de activacion a SpringBoard antes de DVT launch
     try:
         async with NotificationProxyService(ld) as np:
             await np.notify_post("com.apple.springboard.hasBlankedScreen")
             await np.notify_post("com.apple.springboard.displayStatus")
-            await np.notify_post("com.apple.mobile.lockdown.request_pairing")
     except Exception:
         pass
 
+    # 4. Lanzar la app de camara via Instruments DVT con reintentos acotados (max 3)
     bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
     launched = False
 
-    try:
-        async with asyncio.timeout(1.2):
-            async with DvtProvider(ld) as dvt:
-                async with ProcessControl(dvt) as pc:
-                    await pc.launch(bundle_id, kill_existing=True)
-                    launched = True
-    except Exception as exc:
-        LOG.debug("DVT launch fallo o pantalla en reposo (%s), intentando puertos directos...", exc)
+    for attempt in range(1, 4):
+        try:
+            async with asyncio.timeout(1.5):
+                async with DvtProvider(ld) as dvt:
+                    async with ProcessControl(dvt) as pc:
+                        await pc.launch(bundle_id, kill_existing=False)
+                        launched = True
+                        break
+        except Exception as exc:
+            LOG.debug("Intento %d/3 DVT launch fallo: %s", attempt, exc)
+            if attempt < 3:
+                await asyncio.sleep(0.25)
 
     if launched:
         if state is not None:
             state.set_status("Iniciando camara en iPhone automaticamente...")
-        # Dar hasta 1.5s para que la app inicialice sensor y abra puerto
-        for _ in range(6):
+        # Dar hasta 2.0s para que la app inicialice sensor y abra puerto
+        for _ in range(8):
             await asyncio.sleep(0.25)
             for port in USB_CAM_PORTS:
                 mux = await usbmux.create_mux()
@@ -2168,6 +2181,7 @@ async def try_connect_usb_device(
                 except Exception:
                     await mux.close()
 
+    # Intento final de conexion directa
     for port in USB_CAM_PORTS:
         mux = await usbmux.create_mux()
         try:
@@ -2673,26 +2687,44 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def teardown_ios_device(serial: Optional[str] = None, timeout_s: float = 2.5) -> None:
-    """Bloquea la pantalla del iPhone al cerrar para cero consumo de bateria manteniendo el daemon USB listo."""
+def teardown_ios_device(
+    serial: Optional[str] = None, timeout_s: float = 3.0, lock_screen: bool = True
+) -> None:
+    """Cierra la app de camara y bloquea la pantalla como ultimo paso si lock_screen es True."""
+    bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
+
     async def _async_teardown():
         try:
             ld = await create_using_usbmux(serial=serial)
-            # Bloquear pantalla y suspender para conservar 100% bateria sin matar el proceso iriun.usb.webcam.
-            # Al mantener el proceso residente en reposo, el puerto 4699 permanece registrado en usbmux,
-            # permitiendo que la proxima vez que se abra el .exe acceda 'de un solo' incluso con la pantalla apagada.
+
+            # Paso 1: Intentar cerrar/matar la app de camara
             try:
-                async with NotificationProxyService(ld) as np:
-                    LOG.info("Bloqueando pantalla de iPhone (com.apple.springboard.lock)...")
-                    await np.notify_post("com.apple.springboard.lock")
-            except Exception as np_err:
-                LOG.debug("NotificationProxy lock aviso: %s", np_err)
+                async with asyncio.timeout(1.2):
+                    async with DvtProvider(ld) as dvt:
+                        async with ProcessControl(dvt) as pc:
+                            pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
+                            if pid:
+                                LOG.info("Terminando proceso %s (PID %s) en iPhone...", bundle_id, pid)
+                                await pc.kill(pid)
+            except Exception as kill_err:
+                LOG.debug("DVT kill aviso: %s", kill_err)
+
+            # Paso 2: Bloquear la pantalla como ULTIMO paso si lock_screen es True
+            if lock_screen:
+                try:
+                    async with NotificationProxyService(ld) as np:
+                        LOG.info("Bloqueando pantalla de iPhone (com.apple.springboard.lock)...")
+                        await np.notify_post("com.apple.springboard.lock")
+                except Exception as np_err:
+                    LOG.debug("NotificationProxy lock aviso: %s", np_err)
+            else:
+                LOG.info("ios_lock_on_exit es False: pantalla se mantiene encendida lista para reconexion rapida.")
         except Exception as exc:
             LOG.debug("Teardown iOS aviso de conexion: %s", exc)
 
     try:
         asyncio.run(asyncio.wait_for(_async_teardown(), timeout=timeout_s))
-        LOG.info("iPhone liberado: pantalla bloqueada con exito.")
+        LOG.info("iPhone liberado limpiamente.")
     except Exception as exc:
         LOG.debug("Teardown iOS finalizo con: %s", exc)
 
@@ -2841,10 +2873,11 @@ def _run_engine() -> int:
         except Exception:
             pass
 
-        # Autocierre/bloqueo de pantalla de iPhone para cero consumo de bateria
+        # Autocierre y gestion de pantalla de iPhone
         try:
             active_serial = getattr(state, "active_serial", None) or args.udid
-            teardown_ios_device(serial=active_serial, timeout_s=2.5)
+            lock_on_exit = bool(cfg.get("ios_lock_on_exit", True))
+            teardown_ios_device(serial=active_serial, timeout_s=3.0, lock_screen=lock_on_exit)
         except Exception as td_err:
             LOG.debug("Aviso teardown dispositivo: %s", td_err)
 
