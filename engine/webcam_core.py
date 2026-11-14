@@ -874,6 +874,7 @@ class FrameRelayState:
         self.usb_connected_at: Optional[float] = None
         self.usb_reconfigure_event = threading.Event()
         self.usb_force_reconnect_event = threading.Event()
+        self.usb_reconnect_trigger = threading.Event()
 
         self._usb_sock: Optional[socket.socket] = None
         self._usb_tx_lock = threading.Lock()
@@ -1067,7 +1068,19 @@ class FrameRelayState:
 
     def request_usb_reconnect(self) -> None:
         self.usb_force_reconnect_event.set()
-        self.set_status("Reinicio manual de conexion USB solicitado...")
+        self.usb_reconnect_trigger.set()
+        self.set_status("Reiniciando enlace USB con el iPhone...")
+        with self._usb_tx_lock:
+            sock = self._usb_sock
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+                try:
+                    sock.close()
+                except Exception:
+                    pass
 
     def capture_snapshot(self) -> Path:
         CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -2118,36 +2131,32 @@ async def try_connect_usb_device(
     except (AlreadyMountedError, Exception):
         pass
 
+    # Enviar pulsos de activacion a SpringBoard antes de DVT launch
+    try:
+        async with NotificationProxyService(ld) as np:
+            await np.notify_post("com.apple.springboard.hasBlankedScreen")
+            await np.notify_post("com.apple.springboard.displayStatus")
+            await np.notify_post("com.apple.mobile.lockdown.request_pairing")
+    except Exception:
+        pass
+
     bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
     launched = False
 
-    for attempt in range(2):
-        try:
-            async with asyncio.timeout(3.5):
-                async with DvtProvider(ld) as dvt:
-                    async with ProcessControl(dvt) as pc:
-                        await pc.launch(bundle_id, kill_existing=False)
-                        launched = True
-            break
-        except Exception as exc:
-            if attempt == 0:
-                try:
-                    await auto_mount(ld)
-                except Exception:
-                    pass
-                try:
-                    ld = await asyncio.wait_for(create_using_usbmux(serial=target.serial), timeout=1.5)
-                except Exception:
-                    pass
-            else:
-                LOG.debug("DVT launch fallo (%s), intentando puertos directos...", exc)
-                break
+    try:
+        async with asyncio.timeout(1.2):
+            async with DvtProvider(ld) as dvt:
+                async with ProcessControl(dvt) as pc:
+                    await pc.launch(bundle_id, kill_existing=True)
+                    launched = True
+    except Exception as exc:
+        LOG.debug("DVT launch fallo o pantalla en reposo (%s), intentando puertos directos...", exc)
 
     if launched:
         if state is not None:
             state.set_status("Iniciando camara en iPhone automaticamente...")
-        # Give newly launched app up to 3.5s to initialize camera sensor and bind port
-        for _ in range(14):
+        # Dar hasta 1.5s para que la app inicialice sensor y abra puerto
+        for _ in range(6):
             await asyncio.sleep(0.25)
             for port in USB_CAM_PORTS:
                 mux = await usbmux.create_mux()
@@ -2234,8 +2243,22 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                         details="Prevent iOS system sleep during camera stream",
                     ):
                         LOG.info("PowerAssertion 'PreventUserIdleSystemSleep' activa para %s", dev_serial)
-                        while not power_stop.is_set() and not stop_event.is_set():
-                            await asyncio.sleep(5.0)
+                        try:
+                            ld_disp = await create_using_usbmux(serial=dev_serial)
+                            pa_disp = PowerAssertionService(ld_disp)
+                            async with pa_disp.create_power_assertion(
+                                "PreventUserIdleDisplaySleep",
+                                "iPhoneCam Display KeepAwake",
+                                timeout=300.0,
+                                details="Prevent iOS display sleep during camera stream",
+                            ):
+                                LOG.info("PowerAssertion 'PreventUserIdleDisplaySleep' activa para %s", dev_serial)
+                                while not power_stop.is_set() and not stop_event.is_set():
+                                    await asyncio.sleep(5.0)
+                        except Exception as disp_err:
+                            LOG.debug("PreventUserIdleDisplaySleep aviso: %s", disp_err)
+                            while not power_stop.is_set() and not stop_event.is_set():
+                                await asyncio.sleep(5.0)
                 except Exception as pa_err:
                     LOG.debug("PowerAssertion reintento: %s", pa_err)
                     if not power_stop.is_set() and not stop_event.is_set():
@@ -2300,12 +2323,18 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                     except (av_err, ValueError):
                         continue
 
+            if state.usb_force_reconnect_event.is_set():
+                state.usb_force_reconnect_event.clear()
+                state.usb_reconnect_trigger.clear()
+                LOG.info("Iniciando ciclo de reconexion USB manual...")
+
             try:
                 mux, sock, port, serial, how = asyncio.run(try_connect_usb_device(udid, state))
                 sock.settimeout(0.15)
                 state.set_usb_socket(sock)
                 state.usb_reconfigure_event.clear()
                 state.usb_force_reconnect_event.clear()
+                state.usb_reconnect_trigger.clear()
                 LOG.info("USB iPhone conectado (%s:%s, %s)", serial, port, how)
                 state.active_serial = serial
                 state.set_status(f"Conectado USB ({serial[:8]}...:{port}), iniciando video...")
@@ -2446,7 +2475,8 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                     last_log_msg = msg
                 state.reset_waiting(msg, count_disconnect=stream_active[0])
                 if not stop_event.is_set():
-                    stop_event.wait(0.4)
+                    state.usb_reconnect_trigger.wait(timeout=0.35)
+                    state.usb_reconnect_trigger.clear()
             finally:
                 session_stop.set()
                 with pkt_cond:
@@ -2811,18 +2841,27 @@ def _run_engine() -> int:
         except Exception:
             pass
 
+        # Autocierre/bloqueo de pantalla de iPhone para cero consumo de bateria
+        try:
+            active_serial = getattr(state, "active_serial", None) or args.udid
+            teardown_ios_device(serial=active_serial, timeout_s=2.5)
+        except Exception as td_err:
+            LOG.debug("Aviso teardown dispositivo: %s", td_err)
+
         LOG.info("Sesion finalizada limpiamente")
     return 0
 
 
 def main() -> int:
+    code = 0
     try:
-        return _run_engine()
+        code = _run_engine()
     except KeyboardInterrupt:
-        return 0
+        code = 0
     except Exception as exc:
         LOG.exception("Error general no capturado en el motor: %s", exc)
-        return 0
+        code = 0
+    os._exit(code)
 
 
 if __name__ == "__main__":
