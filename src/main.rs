@@ -78,6 +78,11 @@ fn kill_previous_instance(pid_path: &PathBuf) {
 }
 
 fn main() {
+    let launcher_start_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+
     let exe_dir = match env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
         Some(dir) => dir,
         None => std::process::exit(1),
@@ -89,18 +94,20 @@ fn main() {
         show_error("iPhone Studio Camera • by Moncayo", &info);
         std::process::exit(0);
     }
-    let is_cli = args.iter().any(|a| a == "--self-test" || a == "--help" || a == "-h");
+    let is_cli = args.iter().any(|a| a == "--self-test" || a == "--help" || a == "-h" || a == "--teardown");
     let is_no_gui = args.iter().any(|a| a == "--no-gui");
+    let allow_no_elevate = args.iter().any(|a| a == "--no-elevate");
 
-    // Autoelevacion removida: verificada innecesaria para usbmuxd, memoria compartida DirectShow y OBS en Windows/iOS 16.
-    // Solo si el usuario pasa explicitamente --elevate se solicita UAC.
-    let force_elevate = args.iter().any(|a| a == "--elevate");
-    if force_elevate && unsafe { IsUserAnAdmin() } == 0 {
+    // En Windows, la creacion de memoria compartida en el namespace del kernel (Global\242C35CFE1974E5AB3C65625F6B417DD)
+    // para el driver DirectShow Iriun Webcam requiere el privilegio SeCreateGlobalPrivilege (token elevado).
+    // Asimismo, kill_previous_instance requiere privilegios de administrador para terminar instancias previas elevadas.
+    // Por ello, en modo GUI interactivo se eleva con 'runas', salvo que se pase explicitamente --no-elevate.
+    let is_admin = unsafe { IsUserAnAdmin() } != 0;
+    if !is_admin && !is_cli && !allow_no_elevate {
         if let Ok(current_exe) = env::current_exe() {
             let verb = to_wide("runas");
             let file = to_wide(current_exe.to_str().unwrap_or_default());
-            let filtered_args: Vec<_> = args.iter().filter(|a| *a != "--elevate").map(|a| format!("\"{}\"", a)).collect();
-            let joined_args = filtered_args.join(" ");
+            let joined_args = args.iter().map(|a| format!("\"{}\"", a)).collect::<Vec<_>>().join(" ");
             let params = to_wide(&joined_args);
             let dir = to_wide(exe_dir.to_str().unwrap_or_default());
             let res = unsafe {
@@ -195,6 +202,7 @@ fn main() {
         .args(&args)
         .current_dir(&exe_dir)
         .env("IPHONE_CAM_LOG_NO_STDERR", "1")
+        .env("IPHONE_CAM_EXE_START_NS", launcher_start_ns.to_string())
         .creation_flags(CREATE_NO_WINDOW);
 
     if let Ok(file) = log_out {
@@ -220,6 +228,17 @@ fn main() {
         Err(_) => 1,
     };
     let _ = fs::remove_file(&pid_file);
+
+    // Teardown idempotente garantizado: si el hijo cayo por crash nativo (ej. CUDA segfault o violacion de acceso),
+    // o cierre de consola, el lanzador ejecuta de forma idempotente el cierre de la app en iOS y el bloqueo.
+    let _ = Command::new(&py_exe)
+        .arg(&script)
+        .arg("--teardown")
+        .current_dir(&exe_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 
     if exit_code != 0 && !is_no_gui {
         show_error(

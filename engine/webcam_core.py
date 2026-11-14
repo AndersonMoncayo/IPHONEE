@@ -1257,13 +1257,41 @@ class FrameRelayState:
             is_first_frame = (self.frames_received == 0)
         tw, th = int(cfg["width"]), int(cfg["height"])
         if is_first_frame:
-            startup_latency = time.perf_counter() - PROCESS_START_PERF
-            LOG.info("Primer frame decodificado: resolucion nativa sensor=%sx%s (salida configurada=%sx%s) fuente=%s ZeroCopy=%s (latencia_arranque=%.3f s)", sw, sh, tw, th, source_label, skip_sink, startup_latency)
-            try:
-                LOG_DIR.mkdir(parents=True, exist_ok=True)
-                (LOG_DIR / "last_startup_latency.txt").write_text(f"{startup_latency:.4f}\n", encoding="utf-8")
-            except Exception:
-                pass
+            python_startup_latency = time.perf_counter() - PROCESS_START_PERF
+            exe_start_ns_str = os.environ.get("IPHONE_CAM_EXE_START_NS")
+            exe_latency = None
+            if exe_start_ns_str:
+                try:
+                    exe_start_ns = int(exe_start_ns_str)
+                    now_ns = time.time_ns()
+                    exe_latency = (now_ns - exe_start_ns) / 1e9
+                except Exception:
+                    pass
+
+            if exe_latency is not None:
+                LOG.info(
+                    "Primer frame decodificado: resolucion nativa sensor=%sx%s (salida configurada=%sx%s) fuente=%s ZeroCopy=%s (latencia_desde_exe=%.3f s, latencia_desde_python=%.3f s)",
+                    sw, sh, tw, th, source_label, skip_sink, exe_latency, python_startup_latency,
+                )
+                try:
+                    LOG_DIR.mkdir(parents=True, exist_ok=True)
+                    (LOG_DIR / "last_startup_latency.txt").write_text(
+                        f"exe={exe_latency:.4f} python={python_startup_latency:.4f}\n", encoding="utf-8"
+                    )
+                except Exception:
+                    pass
+            else:
+                LOG.info(
+                    "Primer frame decodificado: resolucion nativa sensor=%sx%s (salida configurada=%sx%s) fuente=%s ZeroCopy=%s (latencia_desde_python=%.3f s)",
+                    sw, sh, tw, th, source_label, skip_sink, python_startup_latency,
+                )
+                try:
+                    LOG_DIR.mkdir(parents=True, exist_ok=True)
+                    (LOG_DIR / "last_startup_latency.txt").write_text(
+                        f"python={python_startup_latency:.4f}\n", encoding="utf-8"
+                    )
+                except Exception:
+                    pass
 
         if cfg.get("blank"):
             out_bgr = np.full((th, tw, 3), (8, 10, 14), dtype=np.uint8)
@@ -2692,6 +2720,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--codec", choices=("h264", "hevc"), default=None, help="Codec USB opcional")
     parser.add_argument("--no-gui", action="store_true", help="Sin ventana grafica (solo OBS/HTTP)")
     parser.add_argument("--self-test", action="store_true", help="Valida TLS, QR y shm OBSVirtualCamVideo")
+    parser.add_argument("--teardown", action="store_true", help="Ejecuta solo el desmontaje de iPhone (kill app y lock) y sale")
     return parser.parse_args()
 
 
@@ -2749,6 +2778,11 @@ def _run_engine() -> int:
     if args.codec is not None:
         cfg["codec"] = args.codec
     save_config(cfg, CONFIG_PATH)
+
+    if args.teardown:
+        lock_on_exit = bool(cfg.get("ios_lock_on_exit", True))
+        teardown_ios_device(serial=args.udid, timeout_s=3.0, lock_screen=lock_on_exit)
+        return 0
 
     if args.self_test:
         return run_self_test(int(cfg["width"]), int(cfg["height"]), int(cfg["fps"]))
