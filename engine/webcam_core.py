@@ -11,6 +11,7 @@ import asyncio
 import ctypes
 import datetime
 import html
+import io
 import ipaddress
 import logging
 import mmap
@@ -48,6 +49,8 @@ from pymobiledevice3.services.dvt.instruments.process_control import ProcessCont
 from pymobiledevice3.services.installation_proxy import InstallationProxyService
 from pymobiledevice3.services.mobile_image_mounter import auto_mount
 from pymobiledevice3.services.notification_proxy import NotificationProxyService
+from pymobiledevice3.services.screenshot import ScreenshotService
+from PIL import Image
 from pymobiledevice3.services.power_assertion import PowerAssertionService
 
 ENGINE_DIR = Path(__file__).resolve().parent
@@ -2135,7 +2138,7 @@ def _send_usb_handshake_and_format(
 async def try_connect_usb_device(
     udid: Optional[str], state: Optional[FrameRelayState] = None
 ) -> tuple[Any, socket.socket, int, str, str]:
-    """Locate connected USB iPhone, verify DDI, launch camera app via DVT, and open video socket."""
+    """Locate connected USB iPhone, verify DDI, ensure screen is awake, launch camera app via DVT, and open video socket."""
     # 1. Esperar dispositivo por USB
     devices = await usbmux.list_devices()
     usb_devices = [d for d in devices if d.is_usb] or devices
@@ -2144,7 +2147,7 @@ async def try_connect_usb_device(
 
     target = next((d for d in usb_devices if udid and d.matches_udid(udid)), usb_devices[0])
 
-    # Verificacion rapida: si el puerto 4699 ya esta abierto y escuchando, conectar directo (<0.05s)
+    # 1.1 Verificacion ultra-rapida: si el puerto 4699 ya esta abierto y escuchando, conectar directo (<0.05s)
     for _ in range(2):
         for port in USB_CAM_PORTS:
             mux = await usbmux.create_mux()
@@ -2161,7 +2164,7 @@ async def try_connect_usb_device(
     ld = None
     for attempt in range(1, 4):
         try:
-            ld = await asyncio.wait_for(create_using_usbmux(serial=target.serial), timeout=2.0)
+            ld = await asyncio.wait_for(create_using_usbmux(serial=target.serial), timeout=2.5)
             break
         except Exception as exc:
             if attempt == 3:
@@ -2177,46 +2180,98 @@ async def try_connect_usb_device(
     except (AlreadyMountedError, Exception):
         pass
 
-    # Pulsos de activacion a SpringBoard antes de DVT launch
+    # 4. Comprobacion de pantalla: si esta apagada (captura negra), mostrar aviso en UI y esperar que el usuario la encienda
     try:
-        async with NotificationProxyService(ld) as np:
+        shot = await ScreenshotService(ld).take_screenshot()
+        img = Image.open(io.BytesIO(shot))
+        is_screen_on = img.getextrema() != ((0, 0), (0, 0), (0, 0))
+    except Exception:
+        is_screen_on = False
+
+    if not is_screen_on:
+        if state is not None:
+            state.set_status("iPhone con pantalla apagada. Toca la pantalla o presiona Inicio para conectar...")
+        LOG.info("iPhone con pantalla apagada. Esperando a que el usuario encienda la pantalla...")
+        t_wait_wake = time.perf_counter()
+        while time.perf_counter() - t_wait_wake < 120.0:
+            await asyncio.sleep(0.35)
+            try:
+                ld_chk = await create_using_usbmux(serial=target.serial)
+                shot = await ScreenshotService(ld_chk).take_screenshot()
+                ext = Image.open(io.BytesIO(shot)).getextrema()
+                if ext != ((0, 0), (0, 0), (0, 0)):
+                    is_screen_on = True
+                    t_woke = time.perf_counter() - t_wait_wake
+                    LOG.info("[AUTO-WAKE] Pantalla encendida detectada tras %.2f s! Lanzando app de camara inmediatamente...", t_woke)
+                    if state is not None:
+                        state.set_status("Pantalla encendida. Lanzando app de camara via DVT...")
+                    break
+            except Exception:
+                pass
+        if not is_screen_on:
+            raise RuntimeError("Tiempo de espera agotado: la pantalla del iPhone continua apagada")
+
+    # 5. Pulsos de activacion a SpringBoard antes de DVT launch
+    try:
+        ld_pulse = await create_using_usbmux(serial=target.serial)
+        async with NotificationProxyService(ld_pulse) as np:
             await np.notify_post("com.apple.springboard.hasBlankedScreen")
             await np.notify_post("com.apple.springboard.displayStatus")
     except Exception:
         pass
 
-    # 4. Lanzar la app de camara via Instruments DVT con reintentos acotados (max 3)
+    # 6. Lanzar la app de camara via Instruments DVT con reintentos dinamicos y verificacion de proceso
     bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
-    launched = False
-
-    for attempt in range(1, 4):
+    for cycle in range(1, 4):
+        launched = False
+        t_dvt_start = time.perf_counter()
         try:
-            async with asyncio.timeout(1.5):
-                async with DvtProvider(ld) as dvt:
-                    async with ProcessControl(dvt) as pc:
-                        await pc.launch(bundle_id, kill_existing=False)
-                        launched = True
-                        break
-        except Exception as exc:
-            LOG.debug("Intento %d/3 DVT launch fallo: %s", attempt, exc)
-            if attempt < 3:
-                await asyncio.sleep(0.25)
-
-    if launched:
-        if state is not None:
-            state.set_status("Iniciando camara en iPhone automaticamente...")
-        # Dar hasta 2.0s para que la app inicialice sensor y abra puerto
-        for _ in range(8):
-            await asyncio.sleep(0.25)
-            for port in USB_CAM_PORTS:
-                mux = await usbmux.create_mux()
+            # Medimos timeout real: 5.0s es suficiente para SSL handshake y DTX sin colgarse 30s
+            async with asyncio.timeout(5.0):
+                ld_dvt = await create_using_usbmux(serial=target.serial)
                 try:
-                    sock = await mux.connect(target, port)
-                    sock.setblocking(True)
-                    sock.settimeout(0.35)
-                    return mux, sock, port, target.serial, "launched"
+                    await auto_mount(ld_dvt)
                 except Exception:
-                    await mux.close()
+                    pass
+                async with DvtProvider(ld_dvt) as dvt:
+                    async with ProcessControl(dvt) as pc:
+                        pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
+                        if pid:
+                            LOG.info("Ciclo %d/3: Proceso %s ya corriendo con PID %s", cycle, bundle_id, pid)
+                            if cycle > 1:
+                                LOG.info("Ciclo %d: matando PID %s previo para forzar reinicio limpio...", cycle, pid)
+                                await pc.kill(pid)
+                                await asyncio.sleep(0.3)
+                                await pc.launch(bundle_id, kill_existing=False)
+                                LOG.info("Ciclo %d: relanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
+                        else:
+                            LOG.info("Ciclo %d/3: Proceso no activo. Lanzando %s via Instruments DVT...", cycle, bundle_id)
+                            await pc.launch(bundle_id, kill_existing=False)
+                            LOG.info("Ciclo %d: lanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
+                        launched = True
+        except Exception as exc:
+            dur = time.perf_counter() - t_dvt_start
+            LOG.warning("Ciclo %d/3: DVT launch fallo tras %.3f s con error: %s", cycle, dur, exc)
+            await asyncio.sleep(0.3)
+            continue
+
+        # Esperar hasta 5.0 s a que la app abra el puerto 4699
+        if launched:
+            if state is not None:
+                state.set_status("Iniciando transmision de camara en iPhone...")
+            t_open_wait = time.perf_counter()
+            while time.perf_counter() - t_open_wait < 5.0:
+                await asyncio.sleep(0.2)
+                for port in USB_CAM_PORTS:
+                    mux = await usbmux.create_mux()
+                    try:
+                        sock = await mux.connect(target, port)
+                        sock.setblocking(True)
+                        sock.settimeout(0.35)
+                        return mux, sock, port, target.serial, "launched"
+                    except Exception:
+                        await mux.close()
+            LOG.warning("Ciclo %d/3: Puerto 4699 no abrio tras 5.0 s. Reintentando ciclo...", cycle)
 
     # Intento final de conexion directa
     for port in USB_CAM_PORTS:
@@ -2225,7 +2280,7 @@ async def try_connect_usb_device(
             sock = await mux.connect(target, port)
             sock.setblocking(True)
             sock.settimeout(0.35)
-            return mux, sock, port, target.serial, "launched" if launched else "direct"
+            return mux, sock, port, target.serial, "launched"
         except Exception:
             await mux.close()
     raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar")

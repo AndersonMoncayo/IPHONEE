@@ -48,5 +48,5 @@
   "faceswap_interp": "linear",
   "faceswap_swapper_path": "",
   "debug_osd": false,
-  "ios_lock_on_exit": true
+  "ios_lock_on_exit": false
 }

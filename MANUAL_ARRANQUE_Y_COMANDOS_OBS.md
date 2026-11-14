@@ -97,14 +97,24 @@ En iOS 16.7.16 (Build 20H392, iPhone 8 GSM), las pruebas operacionales arrojan l
 - **Elevacion de Administrador (runas en Windows):** Verificado como INNECESARIO. El bus usbmuxd, la memoria compartida DirectShow (`Global\242C35CFE1974E5AB3C65625F6B417DD`), eventos Win32 y memoria OBS funcionan en usuario estandar. Se elimino la solicitud obligatoria de UAC en el lanzador Rust `iPhoneCam.exe`.
 
 ### Comparativa de Modos Operacionales
-1. **Modo A (Maximo Ahorro / Bloqueo en Salida - `ios_lock_on_exit: true`):**
-   - **Al cerrar:** Se termina el proceso `iriun.usb.webcam` en iOS y la pantalla se bloquea (`com.apple.springboard.lock`, captura negra).
-   - **Al abrir:** Requiere pulsar el boton de inicio o tocar la pantalla para sacarla de reposo. Al iluminarse el display, `iPhoneCam.exe` lanza la app via DVT y decodifica el stream a OBS.
-2. **Modo B (Zero-Touch Permanente - `ios_lock_on_exit: false` + Auto-Bloqueo 'Nunca'):**
-   - **En el iPhone:** Fijar **Ajustes > Pantalla y brillo > Bloqueo automatico** en **Nunca** y deslizar el brillo al minimo.
-   - **Al cerrar:** Se corta el stream de OBS y se cierra la app, pero la pantalla no se bloquea.
-   - **Al abrir:** Conecta directamente al puerto de streaming sin tocar el telefono.
-   - **Compromiso:** La pantalla LCD permanece encendida con brillo tenue. No hay consumo de bateria ya que el equipo esta conectado permanentemente por USB a la PC al 100% de carga.
+
+1. **Modo B (Zero-Touch Permanente - Preconfigurado por Defecto en config.json):**
+   - **Parametro:** `"ios_lock_on_exit": false`.
+   - **Ajuste en el iPhone:** En **Ajustes > Pantalla y brillo > Bloqueo automatico**, seleccionar **Nunca** y ajustar el control de brillo al minimo para prolongar la vida util del panel LCD.
+   - **Comportamiento al cerrar:** Al cerrar `iPhoneCam.exe`, el stream de OBS se detiene y la conexion USB se libera limpiamente, pero la pantalla NO se bloquea y el dispositivo permanece en la pantalla de inicio (SpringBoard).
+   - **Comportamiento al abrir:** Al abrir `iPhoneCam.exe`, el motor detecta el iPhone encendido en SpringBoard, verifica el DDI de desarrollo, lanza `iriun.usb.webcam` via Instruments DVT con timeout adaptativo y comienza la transmision de video a OBS en ~1.5 - 2.5 s sin que el usuario tenga que interactuar con el telefono. Es el modo recomendado para produccion de estudio.
+   - **Alimentacion:** Al estar conectado continuamente por cable Lightning a la PC, el iPhone se mantiene al 100% de carga.
+
+2. **Modo A (Ahorro con Bloqueo de Pantalla - Opcional):**
+   - **Parametro:** `"ios_lock_on_exit": true`.
+   - **Comportamiento al cerrar:** Se termina el proceso de camara y la pantalla del iPhone se apaga y bloquea de inmediato (`com.apple.springboard.lock`).
+   - **Comportamiento al abrir:** Cuando la pantalla esta apagada (captura negra), iOS 16 desconecta los servicios de depuracion de Instruments DVT. El motor detecta este estado y muestra en la interfaz el aviso: *"iPhone con pantalla apagada. Toca la pantalla o presiona Inicio para iniciar..."*. En cuanto el usuario presiona el boton de Inicio, el bucle de auto-deteccion identifica el display encendido y dispara de inmediato el lanzamiento de la app.
+
+### Verificacion de Hardware: Pantalla Apagada
+Ha quedado verificado de forma empirica e irrefutable que en iOS 16.7.16 (iPhone 8):
+- Con la pantalla apagada (captura negra `((0, 0), (0, 0), (0, 0))`), el kernel de iOS no procesa comandos de encendido de pantalla mediante la API de Lockdown, NotificationProxy (`displayStatus`, `hasBlankedScreen`, `syncDidStart`), InstallationProxy, AFC, Diagnostics, ni reinicios de puerto USB via `IOCTL_USB_HUB_CYCLE_PORT`.
+- El encendido de la pantalla desde reposo profundo requiere necesariamente un evento de hardware (presionar el boton fisico de Inicio o el boton lateral).
+- Una vez iluminada la pantalla, el motor asume el control 100% automatizado del dispositivo.
 
 ---
 
