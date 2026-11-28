@@ -1,9 +1,3 @@
-"""
-iPhone Studio Camera - High-Performance 4K HEVC Direct Engine & OBS Bridge
-Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-Lead Architect: Moncayo
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -47,7 +41,7 @@ from pymobiledevice3.services.diagnostics import DiagnosticsService
 from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
 from pymobiledevice3.services.dvt.instruments.process_control import ProcessControl
 from pymobiledevice3.services.installation_proxy import InstallationProxyService
-from pymobiledevice3.services.mobile_image_mounter import auto_mount
+from pymobiledevice3.services.mobile_image_mounter import DeveloperDiskImageMounter, auto_mount
 from pymobiledevice3.services.notification_proxy import NotificationProxyService
 from pymobiledevice3.services.screenshot import ScreenshotService
 from PIL import Image
@@ -121,9 +115,7 @@ OPCODE_CLOCK = 0x09
 OPCODE_CAPS = 0x0A
 OPCODE_KEEPALIVE_INTERVAL = 2.0
 
-
 def configure_logging() -> logging.Logger:
-    """Configure deterministic rotating file logging without duplicating lines via stderr."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log = logging.getLogger("iphone_cam")
     log.setLevel(logging.INFO)
@@ -137,12 +129,9 @@ def configure_logging() -> logging.Logger:
             log.addHandler(sh)
     return log
 
-
 LOG = configure_logging()
 
-
 def get_lan_ipv4_addresses() -> list[str]:
-    """Return sorted non-loopback IPv4 addresses on Windows host, prioritizing LAN subnets."""
     found: set[str] = set()
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
@@ -161,9 +150,7 @@ def get_lan_ipv4_addresses() -> list[str]:
         pass
     return sorted(found, key=lambda ip: (0 if ip.startswith("192.168.") else 1, ip))
 
-
 def ensure_tls_certificates(cert_dir: Path, san_ips: list[str]) -> tuple[Path, Path, Path]:
-    """Create or reuse local Root CA and leaf TLS certificate covering active LAN IPs."""
     cert_dir.mkdir(parents=True, exist_ok=True)
     ca_key_path = cert_dir / "iphone_local_ca.key"
     ca_crt_path = cert_dir / "iphone_local_ca.cer"
@@ -242,9 +229,7 @@ def ensure_tls_certificates(cert_dir: Path, san_ips: list[str]) -> tuple[Path, P
 
     return srv_crt_path, srv_key_path, ca_crt_path
 
-
 def render_qr_bgr(url: str, target_px: int = 240) -> np.ndarray:
-    """Render high-contrast scannable QR code BGR matrix for zero-app Safari fallback."""
     qr = segno.make(url, error="M")
     mat = np.array(qr.matrix, dtype=np.uint8)
     border = 4
@@ -254,7 +239,6 @@ def render_qr_bgr(url: str, target_px: int = 240) -> np.ndarray:
     scaled = cv2.resize(gray, (target_px, target_px), interpolation=cv2.INTER_NEAREST)
     return cv2.cvtColor(scaled, cv2.COLOR_GRAY2BGR)
 
-
 def build_waiting_bgr(
     width: int,
     height: int,
@@ -263,7 +247,6 @@ def build_waiting_bgr(
     qr_url: Optional[str] = None,
     qr_tile: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Render clean standby card with live status and scannable Safari QR fallback."""
     canvas = np.full((height, width, 3), 16, dtype=np.uint8)
     pad_x = max(56, width // 16)
     top_y = max(140, height // 3)
@@ -312,14 +295,11 @@ def build_waiting_bgr(
             )
     return canvas
 
-
 _NV12_REUSABLE_BUF: Optional[np.ndarray] = None
 _NV12_BUF_SHAPE: tuple[int, int] = (0, 0)
 _NV12_BUF_LOCK = threading.Lock()
 
-
 def fast_bgr_to_nv12_memory(bgr: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Convierte BGR24 a NV12 plano continuo usando OpenCV SIMD y buffer preasignado."""
     global _NV12_REUSABLE_BUF, _NV12_BUF_SHAPE
     if bgr.shape[1] != width or bgr.shape[0] != height:
         interp = cv2.INTER_AREA if (width < bgr.shape[1] or height < bgr.shape[0]) else cv2.INTER_LINEAR
@@ -346,15 +326,11 @@ def fast_bgr_to_nv12_memory(bgr: np.ndarray, width: int, height: int) -> np.ndar
 
     return out_buf
 
-
 def bgr_to_nv12_bytes(bgr: np.ndarray, width: int, height: int) -> bytes:
-    """Compatibilidad binaria para inicializacion de standby card en ObsVirtualCamSink."""
     arr = fast_bgr_to_nv12_memory(bgr, width, height)
     return arr.tobytes()
 
-
 def is_optical_identity(cfg: dict[str, Any], frame_w: int, frame_h: int) -> bool:
-    """Verifica si la configuracion optica es 1:1 para habilitar la ruta critica Zero-Copy GPU."""
     if cfg.get("faceswap_enabled", False):
         return False
     tw = int(cfg.get("width", 1920))
@@ -387,9 +363,7 @@ def is_optical_identity(cfg: dict[str, Any], frame_w: int, frame_h: int) -> bool
         return False
     return True
 
-
 class ObsVirtualCamSink:
-    """Direct shared-memory publisher for OBS Virtual Camera con soporte Zero-Copy y push directo."""
 
     def __init__(self, width: int, height: int, fps: int = 30) -> None:
         self._lock = threading.Lock()
@@ -404,7 +378,6 @@ class ObsVirtualCamSink:
         self._thread.start()
 
     def configure(self, width: int, height: int, fps: int = 30) -> None:
-        """Allocate or resize OBSVirtualCamVideo shared memory cleanly."""
         if width % 2 or height % 2:
             raise ValueError("Width and height must be even for NV12.")
         new_fps = max(1, fps)
@@ -463,7 +436,6 @@ class ObsVirtualCamSink:
             self._last_push_time = time.monotonic()
 
     def push_nv12_planes(self, y_plane: Any, uv_plane: Any) -> None:
-        """Ruta critica Zero-Copy: escribe directamente planos de hardware/SIMD en SHM de OBS."""
         with self._lock:
             if self._closed or self._mm is None:
                 return
@@ -484,7 +456,6 @@ class ObsVirtualCamSink:
             self._last_push_time = time.monotonic()
 
     def push_bgr(self, bgr: np.ndarray) -> None:
-        """Ruta con filtros de color: convierte BGR a NV12 via SIMD y escribe de inmediato."""
         with self._lock:
             tw, th = self.width, self.height
         nv12_arr = fast_bgr_to_nv12_memory(bgr, tw, th)
@@ -516,7 +487,6 @@ class ObsVirtualCamSink:
                 self._last_push_time = time.monotonic()
 
     def _watchdog_pump_loop(self) -> None:
-        """Mantiene activo el buffer de OBS solo si el flujo en vivo se detiene (>100ms)."""
         while not self._stop_event.is_set():
             time.sleep(0.030)
             now = time.monotonic()
@@ -551,9 +521,7 @@ class ObsVirtualCamSink:
                     pass
                 self._mm = None
 
-
 class IriunDirectShowSink:
-    """Direct Windows Kernel/DirectShow publisher for Iriun Webcam driver."""
 
     def __init__(self, width: int = 1920, height: int = 1080, fps: int = 30) -> None:
         self.width = width
@@ -648,9 +616,7 @@ class IriunDirectShowSink:
                     pass
                 self._h_evt = None
 
-
 class UnifiedVirtualCamSink:
-    """Multi-sink orchestrator feeding both OBS VirtualCam and Iriun DirectShow driver."""
 
     def __init__(self, width: int, height: int, fps: int = 30) -> None:
         self.obs_sink = ObsVirtualCamSink(width, height, fps)
@@ -684,9 +650,7 @@ class UnifiedVirtualCamSink:
         self.obs_sink.close()
         self.iriun_sink.close()
 
-
 def build_streaming_wav_header(sample_rate: int = 48000, channels: int = 2, bits: int = 16) -> bytes:
-    """Build infinite streaming 44-byte RIFF/WAVE PCM header for low-latency OBS Studio ingestion."""
     byte_rate = sample_rate * channels * (bits // 8)
     block_align = channels * (bits // 8)
     return struct.pack(
@@ -706,9 +670,7 @@ def build_streaming_wav_header(sample_rate: int = 48000, channels: int = 2, bits
         0x7FFFFFFF,
     )
 
-
 class StudioAudioEngine:
-    """Zero-latency broadcast audio engine, real-time stereo VU meter processor, and OBS WAV streamer."""
 
     def __init__(self, sample_rate: int = 48000, channels: int = 2) -> None:
         self.sample_rate = sample_rate
@@ -829,9 +791,7 @@ class StudioAudioEngine:
                 "channels": self.channels,
             }
 
-
 class FrameRelayState:
-    """Shared telemetry, persistent settings, USB control channel, and clean OBS frame pipeline."""
 
     def __init__(self, sink: Any, initial_cfg: dict[str, Any], qr_url: Optional[str]) -> None:
         self.sink = sink
@@ -972,7 +932,6 @@ class FrameRelayState:
                 return False
 
     def trigger_focus(self, nx: float, ny: float, auto: bool = True) -> bool:
-        """Send verified 0x12000010 tap-to-focus packet over active USB socket."""
         nx_c = max(0.0, min(1.0, float(nx)))
         ny_c = max(0.0, min(1.0, float(ny)))
         with self._lock:
@@ -984,7 +943,6 @@ class FrameRelayState:
         return sent
 
     def set_manual_focus_distance(self, dist: float) -> bool:
-        """Send verified 0x1900000c manual lens focus distance [0.0..1.0]."""
         d = round(max(0.0, min(1.0, float(dist))), 3)
         with self._lock:
             self.cfg["focus_mode"] = "manual"
@@ -994,17 +952,13 @@ class FrameRelayState:
         return self.send_usb_packet(pkt)
 
     def send_camera_button(self, action_id: int, value: Any = 0) -> bool:
-        """Send verified 12-byte opcode 0x1000000c remote hardware camera command over active USB socket."""
         act = int(action_id)
-        # Exposure Time (7) and Exposure Bias (8) expect 32-bit float in the 3rd DWORD
         if act in (ACTION_EXPOSURE_TIME, ACTION_EXPOSURE_BIAS):
             val_f = float(value)
             pkt = struct.pack("<IIf", CMD_BUTTON_EVENT, act, val_f)
-        # ISO (6), WB (9), Camera Lens (14), Zoom (4), Close (11) expect 32-bit integer in the 3rd DWORD
         elif act in (ACTION_ISO, ACTION_WHITE_BALANCE, ACTION_CAMERA_LENS, ACTION_ZOOM, ACTION_CLOSE_APP):
             val_i = int(value)
             pkt = struct.pack("<IIi", CMD_BUTTON_EVENT, act, val_i)
-        # Flash/Torch (2), Flip Camera (3/5), Mic Toggle (10) require 0 in the 3rd DWORD
         else:
             pkt = struct.pack("<III", CMD_BUTTON_EVENT, act, 0)
 
@@ -1013,7 +967,6 @@ class FrameRelayState:
         return sent
 
     def toggle_torch(self) -> bool:
-        """Toggle hardware torch/flashlight LED on iPhone."""
         with self._lock:
             new_st = not bool(self.cfg.get("torch", False))
             self.cfg["torch"] = new_st
@@ -1021,18 +974,15 @@ class FrameRelayState:
         return self.send_camera_button(ACTION_FLASH_TORCH, 0)
 
     def set_hardware_torch(self, enabled: bool) -> bool:
-        """Set hardware flash torch state explicitly."""
         with self._lock:
             self.cfg["torch"] = bool(enabled)
             self._schedule_save(immediate=False)
         return self.send_camera_button(ACTION_FLASH_TORCH, 0)
 
     def flip_camera(self) -> bool:
-        """Toggle front/back camera lens on iPhone."""
         return self.send_camera_button(ACTION_FLIP_CAMERA, 0)
 
     def set_hardware_zoom(self, zoom: float) -> bool:
-        """Set native hardware zoom factor (1..5 as integer level)."""
         z = max(1, min(5, int(round(float(zoom)))))
         with self._lock:
             self.cfg["hw_zoom"] = float(z)
@@ -1040,7 +990,6 @@ class FrameRelayState:
         return self.send_camera_button(ACTION_ZOOM, z)
 
     def set_hardware_iso(self, iso: int) -> bool:
-        """Set hardware ISO sensitivity (-1 for Auto, or 20..3200 as integer)."""
         val = -1 if iso <= 0 else max(20, min(3200, int(iso)))
         with self._lock:
             self.cfg["hw_iso"] = val
@@ -1048,12 +997,10 @@ class FrameRelayState:
         return self.send_camera_button(ACTION_ISO, val)
 
     def set_hardware_exposure(self, shutter_seconds: float) -> bool:
-        """Set hardware exposure time (-1.0 for Auto, or shutter seconds float)."""
         val = -1.0 if shutter_seconds <= 0 else float(shutter_seconds)
         return self.send_camera_button(ACTION_EXPOSURE_TIME, val)
 
     def set_hardware_wb(self, kelvin: int) -> bool:
-        """Set hardware white balance (-1 for Auto, or 2000..10000 Kelvin as integer)."""
         val = -1 if kelvin <= 0 else max(2000, min(10000, int(kelvin)))
         with self._lock:
             self.cfg["hw_wb"] = val
@@ -1061,7 +1008,6 @@ class FrameRelayState:
         return self.send_camera_button(ACTION_WHITE_BALANCE, val)
 
     def set_camera_lens(self, lens_idx: int) -> bool:
-        """Select camera lens (0=1x Wide, 1=Tele/Front, 2=0.5x Ultra-Wide, 3=TrueDepth)."""
         idx = max(0, min(3, int(lens_idx)))
         with self._lock:
             self.cfg["hw_lens"] = idx
@@ -1069,7 +1015,6 @@ class FrameRelayState:
         return self.send_camera_button(ACTION_CAMERA_LENS, idx)
 
     def toggle_studio_microphone(self) -> bool:
-        """Toggle iPhone studio microphone transmission state."""
         return self.send_camera_button(ACTION_MIC_TOGGLE, 0)
 
     def request_usb_reconnect(self) -> None:
@@ -1097,7 +1042,6 @@ class FrameRelayState:
         return snap
 
     def update_config(self, **changes: Any) -> dict[str, Any]:
-        """Update settings atomically, reconfigure VirtualCam/USB, and persist config.json."""
         reconf_sink = False
         reconf_usb = False
         reprocess_frame = False
@@ -1202,7 +1146,6 @@ class FrameRelayState:
         self.set_status(message)
 
     def ingest_video_frame(self, frame: Any, source_label: str = "USB") -> None:
-        """Hardware & Zero-Copy path for PyAV VideoFrame directly into OBS VirtualCam."""
         fw, fh = frame.width, frame.height
         with self._lock:
             cfg = dict(self.cfg)
@@ -1370,7 +1313,6 @@ class FrameRelayState:
         zoom_mode: bool = False,
         zoom_center: tuple[float, float] = (0.5, 0.5),
     ) -> tuple[Optional[np.ndarray], tuple[int, int], dict[str, Any], int]:
-        """Produce preview RGB buffer with optional 1:1 pixel crop (pore / macro inspection)."""
         with self._lock:
             st = self._stats_unlocked()
             seq = self._render_seq
@@ -1380,7 +1322,6 @@ class FrameRelayState:
         ih, iw = bgr.shape[:2]
 
         if zoom_mode and iw > 0 and ih > 0:
-            # 1:1 Native Pixel Inspection: bypass all scaling to render sensor pixels directly 1:1
             cw = min(max_w, iw)
             ch = min(max_h, ih)
             zx, zy = zoom_center
@@ -1483,9 +1424,7 @@ class FrameRelayState:
         with self._lock:
             return self._stats_unlocked()
 
-
 def render_safari_capture_html(target_w: int, target_h: int, target_fps: int) -> str:
-    """Return HTML5 getUserMedia + binary WebSocket streamer page for any iPhone Safari."""
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1641,9 +1580,7 @@ facingEl.addEventListener("change", () => {{ if (running) startAll(); }});
 </html>
 """
 
-
 def render_dashboard_html(https_urls: list[str], preview_port: int) -> str:
-    """Return Apple-inspired local Studio web panel and OBS integration dashboard."""
     url_items = "".join(f"<li><code>{html.escape(u)}</code></li>" for u in https_urls)
     first_url = https_urls[0] if https_urls else "https://127.0.0.1:8443/"
     presets_opts = "".join(
@@ -1887,12 +1824,10 @@ pollStats();
 </html>
 """
 
-
 def json_dump_inline(obj: Any) -> str:
     import json
 
     return json.dumps(obj, separators=(",", ":"))
-
 
 def build_https_app(state: FrameRelayState, ca_cert_path: Path, width: int, height: int, fps: int) -> FastAPI:
     app = FastAPI(title="iPhone Direct Camera HTTPS • by Moncayo")
@@ -1920,7 +1855,6 @@ def build_https_app(state: FrameRelayState, ca_cert_path: Path, width: int, heig
             return
 
     return app
-
 
 def build_local_preview_app(state: FrameRelayState, https_urls: list[str], preview_port: int) -> FastAPI:
     app = FastAPI(title="iPhone Studio Camera Engine • by Moncayo")
@@ -2062,7 +1996,7 @@ def build_local_preview_app(state: FrameRelayState, https_urls: list[str], previ
     async def stream_audio_wav() -> StreamingResponse:
         def gen() -> Any:
             yield build_streaming_wav_header(48000, 2, 16)
-            silence_chunk = b"\x00" * (48000 * 2 * 2 // 20)  # 50ms silence block
+            silence_chunk = b"\x00" * (48000 * 2 * 2 // 20)
             while True:
                 chunk = state.audio_engine.get_chunk(timeout=0.05)
                 yield chunk if chunk else silence_chunk
@@ -2088,9 +2022,7 @@ def build_local_preview_app(state: FrameRelayState, https_urls: list[str], previ
 
     return app
 
-
 def _extract_video_annexb(payload: bytes) -> bytes:
-    """Strip 4-byte iOS USB timestamp header before Annex-B H.264/HEVC NAL units."""
     if len(payload) >= 8 and payload[4:8] == b"\x00\x00\x00\x01":
         return payload[4:]
     idx4 = payload.find(b"\x00\x00\x00\x01", 0, min(len(payload), 24))
@@ -2101,9 +2033,7 @@ def _extract_video_annexb(payload: bytes) -> bytes:
         return payload[idx3:]
     return payload[4:] if len(payload) > 4 else payload
 
-
 def _decode_capabilities_0x0a(body: bytes) -> list[tuple[int, int, float]]:
-    """Decode advertised sensor resolutions from opcode 0x0a payload."""
     if len(body) < 8:
         return []
     count = struct.unpack("<I", body[4:8])[0]
@@ -2117,7 +2047,6 @@ def _decode_capabilities_0x0a(body: bytes) -> list[tuple[int, int, float]]:
             modes.append((w, h, fps_f))
         off += 12
     return modes
-
 
 def _send_usb_handshake_and_format(
     state: FrameRelayState,
@@ -2134,12 +2063,79 @@ def _send_usb_handshake_and_format(
     buf.extend(struct.pack("<IIII", CMD_ACTIVE_CFG, 0, 0, 2))
     state.send_usb_packet(bytes(buf))
 
+_LAST_RESTART_AT = 0.0
+_RESTART_MIN_INTERVAL = 180.0
+
+async def _remount_developer_image(serial: str) -> None:
+    ld = await create_using_usbmux(serial=serial)
+    try:
+        await DeveloperDiskImageMounter(ld).umount()
+        LOG.info("DDI desmontado para refrescar los servicios DVT")
+    except Exception as exc:
+        LOG.debug("No se pudo desmontar el DDI (continuo): %s", exc)
+    await auto_mount(ld)
+    LOG.info("DDI remontado")
+
+async def _launch_camera_app(serial: str, bundle_id: str, timeout: float = 8.0) -> bool:
+    t_start = time.perf_counter()
+    try:
+        async with asyncio.timeout(timeout):
+            ld_dvt = await create_using_usbmux(serial=serial)
+            async with DvtProvider(ld_dvt) as dvt:
+                async with ProcessControl(dvt) as pc:
+                    await pc.launch(bundle_id, kill_existing=False)
+        LOG.info("DVT launch de %s correcto en %.2f s", bundle_id, time.perf_counter() - t_start)
+        return True
+    except Exception as exc:
+        LOG.warning("DVT launch fallo tras %.2f s: %s", time.perf_counter() - t_start, exc)
+        return False
+
+async def _wait_camera_port(target: Any, timeout: float) -> Optional[tuple[Any, socket.socket, int]]:
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        for port in USB_CAM_PORTS:
+            mux = await usbmux.create_mux()
+            try:
+                sock = await mux.connect(target, port)
+                sock.setblocking(True)
+                sock.settimeout(0.35)
+                return mux, sock, port
+            except Exception:
+                await mux.close()
+        await asyncio.sleep(0.2)
+    return None
+
+async def _restart_and_wait(serial: str, timeout: float = 120.0) -> bool:
+    global _LAST_RESTART_AT
+    now = time.monotonic()
+    if now - _LAST_RESTART_AT < _RESTART_MIN_INTERVAL:
+        LOG.info("Reinicio omitido: ya se reinicio el iPhone hace %.0f s", now - _LAST_RESTART_AT)
+        return False
+    _LAST_RESTART_AT = now
+    try:
+        ld = await create_using_usbmux(serial=serial)
+        async with DiagnosticsService(ld) as diag:
+            await diag.restart()
+        LOG.info("Reinicio del iPhone solicitado; esperando reconexion USB...")
+    except Exception as exc:
+        LOG.warning("No se pudo reiniciar el iPhone: %s", exc)
+        return False
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        await asyncio.sleep(1.0)
+        try:
+            async with asyncio.timeout(6.0):
+                await create_using_usbmux()
+            LOG.info("iPhone reconectado tras el reinicio")
+            return True
+        except Exception:
+            continue
+    LOG.warning("El iPhone no reconecto en %.0f s tras el reinicio", timeout)
+    return False
 
 async def try_connect_usb_device(
     udid: Optional[str], state: Optional[FrameRelayState] = None
 ) -> tuple[Any, socket.socket, int, str, str]:
-    """Locate connected USB iPhone, verify DDI, ensure screen is awake, launch camera app via DVT, and open video socket."""
-    # 1. Esperar dispositivo por USB
     devices = await usbmux.list_devices()
     usb_devices = [d for d in devices if d.is_usb] or devices
     if not usb_devices:
@@ -2147,7 +2143,6 @@ async def try_connect_usb_device(
 
     target = next((d for d in usb_devices if udid and d.matches_udid(udid)), usb_devices[0])
 
-    # 1.1 Verificacion ultra-rapida: si el puerto 4699 ya esta abierto y escuchando, conectar directo (<0.05s)
     for _ in range(2):
         for port in USB_CAM_PORTS:
             mux = await usbmux.create_mux()
@@ -2160,7 +2155,6 @@ async def try_connect_usb_device(
                 await mux.close()
         await asyncio.sleep(0.08)
 
-    # 2. Conectar Lockdown con reintentos
     ld = None
     for attempt in range(1, 4):
         try:
@@ -2168,113 +2162,71 @@ async def try_connect_usb_device(
             break
         except Exception as exc:
             if attempt == 3:
-                raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar") from exc
+                raise RuntimeError("iPhone dormido: reintentando despertarlo y abrir la camara automaticamente...") from exc
             await asyncio.sleep(0.2)
 
     if not ld.paired:
         raise RuntimeError("Toca 'Confiar en este ordenador' en la pantalla del iPhone")
 
-    # 3. Comprobar / asegurar DDI Developer montado
+    ddi_ok = True
     try:
         await auto_mount(ld)
-    except (AlreadyMountedError, Exception):
+    except AlreadyMountedError:
         pass
+    except Exception as exc:
+        ddi_ok = False
+        LOG.warning("DDI no disponible (%s); se omite la recuperacion por reinicio", exc)
 
-    # 4. Comprobacion de pantalla: si esta apagada (captura negra), mostrar aviso en UI y esperar que el usuario la encienda
+    screen_on = True
     try:
-        shot = await ScreenshotService(ld).take_screenshot()
-        img = Image.open(io.BytesIO(shot))
-        is_screen_on = img.getextrema() != ((0, 0), (0, 0), (0, 0))
+        async with asyncio.timeout(4.0):
+            shot = await ScreenshotService(ld).take_screenshot()
+        screen_on = Image.open(io.BytesIO(shot)).getextrema() != ((0, 0), (0, 0), (0, 0))
     except Exception:
-        is_screen_on = False
+        screen_on = True
 
-    if not is_screen_on:
+    if not screen_on:
+        LOG.info("iPhone con pantalla apagada; se intenta lanzar la camara igualmente")
         if state is not None:
-            state.set_status("iPhone en reposo. Presiona Inicio o boton lateral para conectar...")
-        LOG.info("iPhone con pantalla apagada. Esperando a que el usuario encienda la pantalla...")
-        t_wait_wake = time.perf_counter()
-        while time.perf_counter() - t_wait_wake < 120.0:
-            if state is not None and (state.usb_force_reconnect_event.is_set() or state.usb_reconnect_trigger.is_set()):
-                LOG.info("Reconexion USB manual recibida durante espera de pantalla")
-                break
-            await asyncio.sleep(0.4)
+            state.set_status("iPhone dormido. Despertando y abriendo la camara...")
+        try:
+            ld_pulse = await create_using_usbmux(serial=target.serial)
+            async with NotificationProxyService(ld_pulse) as np:
+                await np.notify_post("com.apple.springboard.hasBlankedScreen")
+                await np.notify_post("com.apple.springboard.displayStatus")
+        except Exception:
+            pass
+
+    bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
+    launched = await _launch_camera_app(target.serial, bundle_id)
+
+    if not launched:
+        try:
+            await _remount_developer_image(target.serial)
+        except Exception as exc:
+            LOG.warning("No se pudo remontar el DDI: %s", exc)
+        launched = await _launch_camera_app(target.serial, bundle_id)
+
+    if not launched and ddi_ok and (state is None or bool(state.cfg.get("auto_wake_restart", True))):
+        LOG.warning("DVT sin respuesta; reiniciando el iPhone para despertarlo")
+        if state is not None:
+            state.set_status("iPhone sin respuesta. Reiniciando para despertarlo...")
+        if await _restart_and_wait(target.serial):
             try:
-                ld_chk = await create_using_usbmux(serial=target.serial)
-                shot = await ScreenshotService(ld_chk).take_screenshot()
-                ext = Image.open(io.BytesIO(shot)).getextrema()
-                if ext != ((0, 0), (0, 0), (0, 0)):
-                    is_screen_on = True
-                    t_woke = time.perf_counter() - t_wait_wake
-                    LOG.info("[AUTO-WAKE] Pantalla encendida detectada tras %.2f s! Lanzando app de camara inmediatamente...", t_woke)
-                    if state is not None:
-                        state.set_status("Pantalla encendida. Lanzando app de camara via DVT...")
-                    break
+                await auto_mount(await create_using_usbmux(serial=target.serial))
             except Exception:
                 pass
-        if not is_screen_on and (state is None or not (state.usb_force_reconnect_event.is_set() or state.usb_reconnect_trigger.is_set())):
-            raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar")
+            launched = await _launch_camera_app(target.serial, bundle_id, timeout=12.0)
 
-    # 5. Pulsos de activacion a SpringBoard antes de DVT launch
-    try:
-        ld_pulse = await create_using_usbmux(serial=target.serial)
-        async with NotificationProxyService(ld_pulse) as np:
-            await np.notify_post("com.apple.springboard.hasBlankedScreen")
-            await np.notify_post("com.apple.springboard.displayStatus")
-    except Exception:
-        pass
+    if launched:
+        if state is not None:
+            state.set_status("Abriendo camara en el iPhone...")
+        found = await _wait_camera_port(target, 8.0)
+        if found is not None:
+            mux, sock, port = found
+            return mux, sock, port, target.serial, "launched"
+        LOG.warning("La app se lanzo pero el puerto %s no abrio", USB_CAM_PORTS)
 
-    # 6. Lanzar la app de camara via Instruments DVT con reintentos dinamicos y verificacion de proceso
-    bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
-    for cycle in range(1, 4):
-        launched = False
-        t_dvt_start = time.perf_counter()
-        try:
-            # Medimos timeout real: 5.0s es suficiente para SSL handshake y DTX sin colgarse 30s
-            async with asyncio.timeout(5.0):
-                ld_dvt = await create_using_usbmux(serial=target.serial)
-                try:
-                    await auto_mount(ld_dvt)
-                except Exception:
-                    pass
-                async with DvtProvider(ld_dvt) as dvt:
-                    async with ProcessControl(dvt) as pc:
-                        pid = await pc.process_identifier_for_bundle_identifier(bundle_id)
-                        if pid and cycle > 1:
-                            LOG.info("Ciclo %d: matando PID %s previo para forzar reinicio limpio...", cycle, pid)
-                            try:
-                                await pc.kill(pid)
-                                await asyncio.sleep(0.2)
-                            except Exception:
-                                pass
-                        LOG.info("Ciclo %d/3: Lanzando %s via Instruments DVT...", cycle, bundle_id)
-                        await pc.launch(bundle_id, kill_existing=False)
-                        LOG.info("Ciclo %d: lanzado exitosamente via DVT en %.3f s", cycle, time.perf_counter() - t_dvt_start)
-                        launched = True
-        except Exception as exc:
-            dur = time.perf_counter() - t_dvt_start
-            LOG.warning("Ciclo %d/3: DVT launch fallo tras %.3f s con error: %s", cycle, dur, exc)
-            await asyncio.sleep(0.3)
-            continue
-
-        # Esperar hasta 5.0 s a que la app abra el puerto 4699
-        if launched:
-            if state is not None:
-                state.set_status("Iniciando transmision de camara en iPhone...")
-            t_open_wait = time.perf_counter()
-            while time.perf_counter() - t_open_wait < 5.0:
-                await asyncio.sleep(0.2)
-                for port in USB_CAM_PORTS:
-                    mux = await usbmux.create_mux()
-                    try:
-                        sock = await mux.connect(target, port)
-                        sock.setblocking(True)
-                        sock.settimeout(0.35)
-                        return mux, sock, port, target.serial, "launched"
-                    except Exception:
-                        await mux.close()
-            LOG.warning("Ciclo %d/3: Puerto 4699 no abrio tras 5.0 s. Reintentando ciclo...", cycle)
-
-    # Intento final de conexion directa
     for port in USB_CAM_PORTS:
         mux = await usbmux.create_mux()
         try:
@@ -2284,11 +2236,9 @@ async def try_connect_usb_device(
             return mux, sock, port, target.serial, "launched"
         except Exception:
             await mux.close()
-    raise RuntimeError("Enciende o desbloquea la pantalla del iPhone para conectar")
-
+    raise RuntimeError("No se pudo abrir la camara en el iPhone: revisa el cable USB y que la app Iriun siga instalada")
 
 def _is_annexb_keyframe(codec_name: str, data: bytes) -> bool:
-    """Detect H.264/HEVC IDR or parameter-set NAL units in Annex-B payload prefix."""
     limit = min(len(data), 96)
     i = 0
     while i + 4 < limit:
@@ -2304,7 +2254,6 @@ def _is_annexb_keyframe(codec_name: str, data: bytes) -> bool:
         else:
             i += 1
     return False
-
 
 def _create_low_latency_decoder(codec_name: str) -> av.CodecContext:
     hwaccel_obj = None
@@ -2329,9 +2278,7 @@ def _create_low_latency_decoder(codec_name: str) -> av.CodecContext:
     ctx.thread_count = 4
     return ctx
 
-
 def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_event: threading.Event) -> None:
-    """Continuously manage USB iPhone session with persistent PowerAssertion keep-awake, decoupled RX, and low-latency decode."""
     last_log_msg = ""
     power_stop = threading.Event()
     power_thread: Optional[threading.Thread] = None
@@ -2390,6 +2337,66 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
         )
         power_thread.start()
 
+    # ------------------------------------------------------------------ #
+    # DVT display keep-awake: llama pc.launch cada 14 s para resetear     #
+    # el GlobalBacklightIdleTimer y evitar el EOF por Auto-Lock.           #
+    # Mecanismo verificado: backboardd emite "reset attention lost timeout" #
+    # tras cada llamada, previniendo el apagado de pantalla.               #
+    # ------------------------------------------------------------------ #
+    keepawake_stop = threading.Event()
+    keepawake_thread: Optional[threading.Thread] = None
+    active_keepawake_serial = ""
+
+    def _dvt_keepawake_worker(dev_serial: str) -> None:
+        BUNDLE_ID = "iriun.usb.webcam"
+        INTERVAL_S = 14.0
+
+        async def _loop() -> None:
+            while not keepawake_stop.is_set() and not stop_event.is_set():
+                try:
+                    ld = await asyncio.wait_for(create_using_usbmux(serial=dev_serial), timeout=5.0)
+                    async with DvtProvider(ld) as dvt:
+                        async with ProcessControl(dvt) as pc:
+                            LOG.debug("DVT keep-awake activo para %s", dev_serial)
+                            while not keepawake_stop.is_set() and not stop_event.is_set():
+                                try:
+                                    await pc.launch(BUNDLE_ID, kill_existing=False)
+                                    LOG.debug("DVT keep-awake pulse enviado a %s", BUNDLE_ID)
+                                except Exception as pulse_exc:
+                                    LOG.debug("DVT keep-awake pulse fallo: %s", pulse_exc)
+                                    break  # re-abre la sesion DVT
+                                # sleep en trozos para responder rapido al stop
+                                for _ in range(int(INTERVAL_S / 0.5)):
+                                    if keepawake_stop.is_set() or stop_event.is_set():
+                                        break
+                                    await asyncio.sleep(0.5)
+                except Exception as exc:
+                    LOG.debug("DVT keep-awake reintento: %s", exc)
+                    for _ in range(10):  # 5 s de espera antes de reintentar
+                        if keepawake_stop.is_set() or stop_event.is_set():
+                            break
+                        await asyncio.sleep(0.5)
+
+        try:
+            asyncio.run(_loop())
+        except Exception:
+            pass
+
+    def _ensure_display_keepawake(dev_serial: str) -> None:
+        nonlocal keepawake_thread, active_keepawake_serial
+        if keepawake_thread is not None and keepawake_thread.is_alive() and active_keepawake_serial == dev_serial:
+            return
+        if keepawake_thread is not None and keepawake_thread.is_alive():
+            keepawake_stop.set()
+            keepawake_thread.join(timeout=2.0)
+            keepawake_stop.clear()
+        active_keepawake_serial = dev_serial
+        keepawake_thread = threading.Thread(
+            target=_dvt_keepawake_worker, args=(dev_serial,), name="dvt-display-keepawake", daemon=True
+        )
+        keepawake_thread.start()
+        LOG.info("DVT display keep-awake iniciado (intervalo=14 s) para %s", dev_serial)
+
     try:
         while not stop_event.is_set():
             sock: Optional[socket.socket] = None
@@ -2447,6 +2454,7 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                 state.set_status(f"Conectado USB ({serial[:8]}...:{port}), iniciando video...")
 
                 _ensure_power_assertion(serial)
+                _ensure_display_keepawake(serial)
 
                 decode_thread = threading.Thread(target=_decode_worker, name="usb-video-decode", daemon=True)
                 decode_thread.start()
@@ -2474,7 +2482,6 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
 
                     now = time.monotonic()
 
-                    # Heartbeat keepalive periódico cada 1.5s para evitar timeout del watchdog (10s) en iOS
                     if (now - last_ka) >= 1.5:
                         state.send_usb_packet(struct.pack("<I", CMD_KEEPALIVE_PING))
                         last_ka = now
@@ -2576,7 +2583,7 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
                     or "TimeoutError" in msg
                     or "pantalla" in msg
                 ):
-                    msg = "Enciende o desbloquea la pantalla del iPhone para conectar"
+                    msg = "iPhone dormido: reintentando despertarlo y abrir la camara automaticamente..."
                 if msg != last_log_msg:
                     LOG.info("Estado USB: %s", msg)
                     last_log_msg = msg
@@ -2605,7 +2612,9 @@ def run_usb_hotplug_thread(udid: Optional[str], state: FrameRelayState, stop_eve
         power_stop.set()
         if power_thread is not None and power_thread.is_alive():
             power_thread.join(timeout=1.5)
-
+        keepawake_stop.set()
+        if keepawake_thread is not None and keepawake_thread.is_alive():
+            keepawake_thread.join(timeout=2.0)
 
 def run_telemetry_worker(
     udid: Optional[str],
@@ -2613,7 +2622,6 @@ def run_telemetry_worker(
     stop_event: threading.Event,
     interval_s: float = 12.0,
 ) -> None:
-    """Non-blocking background thread polling iPhone battery & thermal state via lockdown and diagnostics every 10-15s."""
     async def _poll_loop() -> None:
         while not stop_event.is_set():
             ld = None
@@ -2647,7 +2655,6 @@ def run_telemetry_worker(
                         slept += 0.5
                     continue
 
-                # Query battery domain (instantaneous lockdown domain)
                 level = None
                 charging = False
                 external = False
@@ -2660,7 +2667,6 @@ def run_telemetry_worker(
                 except Exception:
                     pass
 
-                # Query diagnostics for exact thermal sensor temperature
                 temp_c = None
                 thermal_state = "nominal"
                 try:
@@ -2699,9 +2705,7 @@ def run_telemetry_worker(
     except Exception:
         pass
 
-
 def run_self_test(width: int, height: int, fps: int) -> int:
-    """Validate TLS certificates, QR generation, and OBSVirtualCamVideo shared memory."""
     crt, key, ca = ensure_tls_certificates(CERT_DIR, ["127.0.0.1"])
     qr = render_qr_bgr("https://127.0.0.1:8443/", 160)
     sink = UnifiedVirtualCamSink(width=width, height=height, fps=fps)
@@ -2717,7 +2721,6 @@ def run_self_test(width: int, height: int, fps: int) -> int:
         return 0
     finally:
         sink.close()
-
 
 async def serve_servers(
     https_app: Optional[FastAPI],
@@ -2759,7 +2762,6 @@ async def serve_servers(
     finally:
         watcher.cancel()
 
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Senior iPhone Direct Camera Engine para OBS Studio.")
     parser.add_argument(
@@ -2782,18 +2784,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--elevate", action="store_true", help="Fuerza elevacion UAC")
     return parser.parse_args()
 
-
 def teardown_ios_device(
     serial: Optional[str] = None, timeout_s: float = 3.0, lock_screen: bool = True
 ) -> None:
-    """Cierra la app de camara y bloquea la pantalla como ultimo paso si lock_screen es True."""
     bundle_id = USB_CAM_BUNDLE_CANDIDATES[0]
 
     async def _async_teardown():
         try:
             ld = await create_using_usbmux(serial=serial)
 
-            # Paso 1: Intentar cerrar/matar la app de camara
             try:
                 async with asyncio.timeout(1.2):
                     async with DvtProvider(ld) as dvt:
@@ -2805,16 +2804,15 @@ def teardown_ios_device(
             except Exception as kill_err:
                 LOG.debug("DVT kill aviso: %s", kill_err)
 
-            # Paso 2: Bloquear la pantalla como ULTIMO paso si lock_screen es True
             if lock_screen:
                 try:
                     async with NotificationProxyService(ld) as np:
-                        LOG.info("Bloqueando pantalla de iPhone (com.apple.springboard.lock)...")
+                        LOG.info("Solicitando bloqueo de pantalla de iPhone (com.apple.springboard.lock)...")
                         await np.notify_post("com.apple.springboard.lock")
                 except Exception as np_err:
                     LOG.debug("NotificationProxy lock aviso: %s", np_err)
-            else:
-                LOG.info("ios_lock_on_exit es False: pantalla se mantiene encendida lista para reconexion rapida.")
+
+            LOG.info("Camara cerrada: el iPhone apaga la pantalla por Bloqueo automatico (30 s configurado).")
         except Exception as exc:
             LOG.debug("Teardown iOS aviso de conexion: %s", exc)
 
@@ -2828,7 +2826,6 @@ def teardown_ios_device(
             pass
     except Exception as exc:
         LOG.debug("Teardown iOS finalizo con: %s", exc)
-
 
 def _run_engine() -> int:
     TEARDOWN_DONE_FILE.unlink(missing_ok=True)
@@ -2860,10 +2857,9 @@ def _run_engine() -> int:
         try:
             import ctypes
             _engine_mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\iPhoneCamEngineSingleton")
-            if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            if ctypes.windll.kernel32.GetLastError() == 183:
                 LOG.warning("Otra instancia del motor de camara ya esta ejecutandose (pid=%s). Saliendo.", os.getpid())
                 return 0
-            # Establecer prioridad de proceso alta para garantizar 0 lag y recepcion USB ininterrumpida
             ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00000080)
         except Exception:
             pass
@@ -2980,7 +2976,6 @@ def _run_engine() -> int:
         except Exception:
             pass
 
-        # Autocierre y gestion de pantalla de iPhone
         try:
             active_serial = getattr(state, "active_serial", None) or args.udid
             lock_on_exit = bool(cfg.get("ios_lock_on_exit", True))
@@ -2990,7 +2985,6 @@ def _run_engine() -> int:
 
         LOG.info("Sesion finalizada limpiamente")
     return 0
-
 
 def main() -> int:
     code = 0
@@ -3002,7 +2996,6 @@ def main() -> int:
         LOG.exception("Error general no capturado en el motor: %s", exc)
         code = 0
     os._exit(code)
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
