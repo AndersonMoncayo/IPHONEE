@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 
 struct ContentView: View {
     @ObservedObject var camera: CameraEngine
@@ -19,16 +20,10 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            CameraPreviewView(session: camera.session)
-                .ignoresSafeArea()
-                .onTapGesture { location in
-                    let bounds = UIScreen.main.bounds
-                    let pt = CGPoint(
-                        x: max(0, min(1, location.x / max(1, bounds.width))),
-                        y: max(0, min(1, location.y / max(1, bounds.height)))
-                    )
-                    camera.setFocus(point: pt, auto: true)
-                }
+            CameraPreviewView(session: camera.session) { devicePoint in
+                camera.setFocus(point: devicePoint, auto: true)
+            }
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 // Top telemetry bar
@@ -313,15 +308,39 @@ struct ContentView: View {
 
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    var onTapDevicePoint: ((CGPoint) -> Void)? = nil
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTapDevicePoint: onTapDevicePoint)
+    }
 
     func makeUIView(context: Context) -> PreviewHostView {
         let view = PreviewHostView()
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        view.addGestureRecognizer(tap)
         return view
     }
 
-    func updateUIView(_ uiView: PreviewHostView, context: Context) {}
+    func updateUIView(_ uiView: PreviewHostView, context: Context) {
+        context.coordinator.onTapDevicePoint = onTapDevicePoint
+    }
+
+    final class Coordinator: NSObject {
+        var onTapDevicePoint: ((CGPoint) -> Void)?
+
+        init(onTapDevicePoint: ((CGPoint) -> Void)?) {
+            self.onTapDevicePoint = onTapDevicePoint
+        }
+
+        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard let host = gesture.view as? PreviewHostView else { return }
+            let layerPt = gesture.location(in: host)
+            let devicePt = host.previewLayer.captureDevicePointConverted(fromLayerPoint: layerPt)
+            onTapDevicePoint?(devicePt)
+        }
+    }
 }
 
 final class PreviewHostView: UIView {
