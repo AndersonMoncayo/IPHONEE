@@ -1,12 +1,8 @@
-"""
-iPhone Studio Camera - Native Desktop Control Interface
-Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-Lead Architect: Moncayo
-"""
-
 from __future__ import annotations
 
 import ctypes
+import os
+from pathlib import Path
 import threading
 import time
 import tkinter as tk
@@ -17,12 +13,11 @@ from typing import TYPE_CHECKING, Any, Callable
 import cv2
 from PIL import Image, ImageTk
 
-from config_store import DEFAULT_CONFIG, LOOK_PRESETS, RESOLUTION_PRESETS
+from config_store import DEFAULT_CONFIG, LOOK_PRESETS, RESOLUTION_PRESETS, ROOT_DIR
 
 if TYPE_CHECKING:
     from webcam_core import FrameRelayState
 
-# Apple Dark Graphite Studio Palette
 BG_ROOT = "#0E0E10"
 BG_SURFACE = "#18181B"
 BG_CARD = "#222226"
@@ -43,7 +38,6 @@ BORDER_SUBTLE = "#2B2B30"
 
 FONT_UI = "Segoe UI"
 
-
 def _enable_dpi_awareness() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -52,7 +46,6 @@ def _enable_dpi_awareness() -> None:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
-
 
 def _draw_rounded_rect(
     cv: tk.Canvas, x1: float, y1: float, x2: float, y2: float, r: float, **kwargs: Any
@@ -74,9 +67,7 @@ def _draw_rounded_rect(
     ]
     return cv.create_polygon(pts, smooth=True, splinesteps=18, **kwargs)
 
-
 class ApplePillButton(tk.Canvas):
-    """Smooth rounded macOS button with hover and active states."""
 
     def __init__(
         self,
@@ -158,9 +149,7 @@ class ApplePillButton(tk.Canvas):
         _draw_rounded_rect(self, 1, 1, w - 1, h - 1, self._r, fill=fill, outline="")
         self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
 
-
 class AppleSegmentedControl(tk.Canvas):
-    """macOS-style pill segmented selector."""
 
     def __init__(
         self,
@@ -252,9 +241,7 @@ class AppleSegmentedControl(tk.Canvas):
                 font = self._font
             self.create_text((sx1 + sx2) / 2, h / 2, text=label, fill=fg, font=font)
 
-
 class AppleSwitch(tk.Canvas):
-    """iOS/macOS rounded toggle switch."""
 
     def __init__(
         self,
@@ -309,9 +296,7 @@ class AppleSwitch(tk.Canvas):
         kx = 22 if self._on else 3
         self.create_oval(kx, 3, kx + 18, 21, fill=knob_fill, outline="")
 
-
 class AppleBatteryPill(tk.Canvas):
-    """Apple-style battery pill with percentage, fluid charge fill, and thermal badge."""
 
     def __init__(self, parent: tk.Widget, parent_bg: str = BG_SURFACE) -> None:
         super().__init__(
@@ -418,9 +403,7 @@ class AppleBatteryPill(tk.Canvas):
                 font=(FONT_UI, 8, "bold"),
             )
 
-
 class AppleStereoVUMeter(tk.Canvas):
-    """Broadcast stereo VU meter with dual L/R bargraphs, dBFS readouts, and clip hold LED."""
 
     def __init__(self, parent: tk.Widget, width: int = 240, height: int = 26, parent_bg: str = BG_SURFACE) -> None:
         super().__init__(
@@ -497,9 +480,7 @@ class AppleStereoVUMeter(tk.Canvas):
         _draw_rounded_rect(self, w - 20, 4, w - 4, h - 4, 3, fill=clip_bg, outline="")
         self.create_text(w - 12, h / 2, text="CLIP", fill=clip_fg, font=(FONT_UI, 6, "bold"))
 
-
 class AppleSliderRow(tk.Frame):
-    """Sleek Apple slider row with live value readout, center-origin bar option, and double-click reset."""
 
     def __init__(
         self,
@@ -617,9 +598,7 @@ class AppleSliderRow(tk.Frame):
 
         c.create_oval(kx - 7, cy - 7, kx + 7, cy + 7, fill="#FFFFFF", outline="#18181B", width=1)
 
-
 class AppleScrollableFrame(tk.Frame):
-    """Container con scroll vertical fluido para paneles de inspector de estudio."""
 
     def __init__(self, parent: tk.Widget, bg: str = BG_SURFACE, **kwargs: Any) -> None:
         super().__init__(parent, bg=bg, bd=0, highlightthickness=0, **kwargs)
@@ -643,14 +622,12 @@ class AppleScrollableFrame(tk.Frame):
     def content(self) -> tk.Frame:
         return self._scroll
 
-
 def run_studio_gui(
     state: FrameRelayState,
     https_urls: list[str],
     preview_port: int,
     stop_event: threading.Event,
 ) -> None:
-    """Launch Apple-inspired desktop Studio window with ultra-low-latency OpenCV preview."""
     _enable_dpi_awareness()
 
     root = tk.Tk()
@@ -679,7 +656,6 @@ def run_studio_gui(
 
     root.protocol("WM_DELETE_WINDOW", on_close)
 
-    # Top Studio Bar
     header = tk.Frame(root, bg=BG_SURFACE, height=56, bd=0, highlightthickness=0)
     header.pack(side="top", fill="x")
     header.pack_propagate(False)
@@ -742,6 +718,27 @@ def run_studio_gui(
         snap = state.capture_snapshot()
         toast_var.set(f"Foto guardada en captures/{snap.name}")
 
+    def do_toggle_record() -> None:
+        if state.recorder.is_recording:
+            res = state.stop_cinema_recording()
+            last = res.get("last", {})
+            fname = last.get("filename", "")
+            sz = last.get("size_mb", 0.0)
+            frames = last.get("frames", 0)
+            toast_var.set(f"Grabacion guardada: {fname} ({sz:.1f} MB, {frames} frames)")
+            btn_rec.set_text("REC NVENC")
+            btn_rec.set_active(False)
+        else:
+            res = state.start_cinema_recording()
+            if res.get("ok"):
+                codec = res.get("codec", "hevc_nvenc")
+                br = res.get("bitrate_mbps", 50)
+                toast_var.set(f"Grabando Cinema ({codec} {br} Mbps) -> captures/recordings/")
+                btn_rec.set_active(True, active_bg=RED, active_fg="#FFFFFF")
+                btn_rec.set_text("REC 00:00")
+            else:
+                toast_var.set(f"Error al iniciar grabacion: {res.get('error', 'desconocido')}")
+
     def do_copy_obs() -> None:
         url = f"http://127.0.0.1:{preview_port}/stream.mjpg"
         root.clipboard_clear()
@@ -781,7 +778,7 @@ def run_studio_gui(
             qr_pil = Image.fromarray(qr_rgb).resize((250, 250), Image.Resampling.NEAREST)
             qr_img = ImageTk.PhotoImage(qr_pil)
             lbl = tk.Label(qr_popup, image=qr_img, bg=BG_SURFACE, bd=0)
-            lbl._qr_img = qr_img  # type: ignore[attr-defined]
+            lbl._qr_img = qr_img
             lbl.pack(pady=8)
         url_entry = tk.Entry(
             qr_popup,
@@ -837,6 +834,10 @@ def run_studio_gui(
     ApplePillButton(
         right_head, "Capturar", do_snapshot, bg_idle=BLUE, bg_hover=BLUE_HOVER, bold=True, width=92
     ).pack(side="right", padx=(6, 0), pady=11)
+    btn_rec = ApplePillButton(
+        right_head, "REC NVENC", do_toggle_record, bg_idle=RED_TINT, bg_hover=RED_TINT_HOVER, fg=RED, bold=True, width=106
+    )
+    btn_rec.pack(side="right", padx=6, pady=11)
     ApplePillButton(
         right_head, "Reconectar USB", do_reconnect_usb, width=118
     ).pack(side="right", padx=6, pady=11)
@@ -858,11 +859,9 @@ def run_studio_gui(
             right_head, "QR Safari", do_show_qr, width=88
         ).pack(side="right", padx=6, pady=11)
 
-    # Workspace Split
     body = tk.Frame(root, bg=BG_ROOT, bd=0, highlightthickness=0)
     body.pack(side="top", fill="both", expand=True)
 
-    # Left: Video Stage + Clean Status Strip
     stage = tk.Frame(body, bg=BG_ROOT, bd=0, highlightthickness=0)
     stage.pack(side="left", fill="both", expand=True)
 
@@ -924,7 +923,6 @@ def run_studio_gui(
     root.bind("<F11>", toggle_fullscreen)
     root.bind("<Escape>", exit_fullscreen)
 
-    # Right: Apple Inspector Panel (370px, clean tabbed layout)
     inspector = tk.Frame(
         body, bg=BG_SURFACE, width=376, bd=0, highlightthickness=1, highlightbackground=BORDER_SUBTLE
     )
@@ -988,7 +986,6 @@ def run_studio_gui(
         _sync_ui_from_config()
         toast_var.set("Estilo de imagen aplicado")
 
-    # ================= TAB 1: IMAGEN =================
     t_img = tab_frames["imagen"]
     c_looks = _card(t_img, "Estilos Rapidos")
     look_bar = AppleSegmentedControl(
@@ -1032,10 +1029,129 @@ def run_studio_gui(
         slider_rows[key] = sr
     tk.Frame(c_tone, bg=BG_CARD, height=8).pack()
 
-    # ================= TAB 2: ENFOQUE Y HARDWARE =================
+    c_cinema = _card(t_img, "Cinema Pro (Sony / iPhone Pro / LUT .cube)")
+
+    def _select_cinema_profile(pid: str) -> None:
+        state.update_config(cinema_profile=pid)
+        _sync_ui_from_config()
+        toast_var.set(f"Perfil Cinema: {pid}")
+
+    cine_seg_1 = AppleSegmentedControl(
+        c_cinema,
+        [("off", "Off"), ("sony_scinetone", "Sony S-Cine"), ("sony_slog3", "S-Log3")],
+        _select_cinema_profile,
+        height=30,
+        parent_bg=BG_CARD,
+        well_bg=BG_WELL,
+        active_bg=BLUE,
+        font_size=8,
+    )
+    cine_seg_1.pack(fill="x", padx=14, pady=(0, 4))
+
+    cine_seg_2 = AppleSegmentedControl(
+        c_cinema,
+        [("iphone_pro", "iPhone Pro"), ("kodak_2383", "Kodak 2383"), ("lowlight_clean", "Poca Luz")],
+        _select_cinema_profile,
+        height=30,
+        parent_bg=BG_CARD,
+        well_bg=BG_WELL,
+        active_bg=BLUE,
+        font_size=8,
+    )
+    cine_seg_2.pack(fill="x", padx=14, pady=(0, 8))
+
+    lut_name_var = tk.StringVar(value="LUT externa: ninguna")
+    tk.Label(
+        c_cinema,
+        textvariable=lut_name_var,
+        bg=BG_CARD,
+        fg=TEXT_MUTED,
+        font=(FONT_UI, 8),
+        anchor="w",
+    ).pack(fill="x", padx=14, pady=(0, 4))
+
+    def _pick_cube_lut() -> None:
+        luts_dir = ROOT_DIR / "luts"
+        luts_dir.mkdir(parents=True, exist_ok=True)
+        path = filedialog.askopenfilename(
+            title="Seleccionar LUT 3D (.cube)",
+            initialdir=str(luts_dir),
+            filetypes=[("3D LUT (.cube)", "*.cube"), ("Todos", "*.*")],
+        )
+        if path:
+            state.update_config(lut_path=path)
+            _sync_ui_from_config()
+            toast_var.set(f"LUT 3D cargada: {Path(path).name}")
+
+    def _clear_cube_lut() -> None:
+        state.update_config(lut_path="")
+        _sync_ui_from_config()
+        toast_var.set("LUT 3D externa quitada")
+
+    row_lut_btns = tk.Frame(c_cinema, bg=BG_CARD)
+    row_lut_btns.pack(fill="x", padx=14, pady=(0, 8))
+    ApplePillButton(
+        row_lut_btns, "Cargar LUT .cube", _pick_cube_lut, parent_bg=BG_CARD, height=28, font_size=8
+    ).pack(side="left", expand=True, fill="x", padx=(0, 4))
+    ApplePillButton(
+        row_lut_btns, "Quitar LUT", _clear_cube_lut, parent_bg=BG_CARD, height=28, font_size=8
+    ).pack(side="left", expand=True, fill="x", padx=(4, 0))
+
+    cinema_slider_specs: list[tuple[str, str, float, float, float, str, bool]] = [
+        ("lut_strength", "Intensidad LUT", 0.0, 1.0, 0.05, "{:.2f}", False),
+        ("filmic_rolloff", "ACES Filmic Roll-off", 0.0, 1.0, 0.05, "{:.2f}", False),
+        ("shadows", "Recuperar Sombras", -1.0, 1.0, 0.05, "{:+.2f}", True),
+        ("highlights", "Altas Luces", -1.0, 1.0, 0.05, "{:+.2f}", True),
+        ("vibrance", "Vibrance Piel", 0.0, 2.0, 0.05, "{:.2f}", False),
+        ("denoise", "Denoise Poca Luz", 0.0, 1.0, 0.05, "{:.2f}", False),
+        ("halation", "Halation Cine", 0.0, 1.0, 0.05, "{:.2f}", False),
+        ("film_grain", "Grano Filmico", 0.0, 1.0, 0.05, "{:.2f}", False),
+    ]
+    for key, label, lo, hi, step, fmt, bipolar in cinema_slider_specs:
+        sr = AppleSliderRow(
+            c_cinema,
+            label=label,
+            lo=lo,
+            hi=hi,
+            default=float(DEFAULT_CONFIG[key]),
+            step=step,
+            fmt=fmt,
+            bipolar=bipolar,
+            on_change=lambda v, k=key: state.update_config(**{k: round(v, 2)}),
+        )
+        sr.pack(fill="x", padx=14)
+        slider_rows[key] = sr
+    tk.Frame(c_cinema, bg=BG_CARD, height=8).pack()
+
+    c_scopes = _card(t_img, "Monitoreo Cinema (Solo Vista Previa)")
+    scope_seg = AppleSegmentedControl(
+        c_scopes,
+        [
+            ("off", "Off"),
+            ("zebras", "Zebras"),
+            ("peaking", "Peaking"),
+            ("false_color", "False"),
+            ("histogram", "Histo"),
+        ],
+        lambda sm: (state.update_config(scope_mode=sm), toast_var.set(f"Scope preview: {sm}")),
+        height=30,
+        parent_bg=BG_CARD,
+        well_bg=BG_WELL,
+        active_bg=AMBER,
+        font_size=8,
+    )
+    scope_seg.pack(fill="x", padx=14, pady=(0, 10))
+    tk.Label(
+        c_scopes,
+        text="Los scopes solo se ven en esta ventana; OBS y NVENC salen limpios.",
+        bg=BG_CARD,
+        fg=TEXT_MUTED,
+        font=(FONT_UI, 7),
+        anchor="w",
+    ).pack(fill="x", padx=14, pady=(0, 10))
+
     t_foc = tab_frames["enfoque"]
 
-    # --- Card 1: Controles Remotos de Hardware iPhone ---
     c_hw = _card(t_foc, "Control de Hardware iPhone (USB Directo)")
 
     row_hw_btns = tk.Frame(c_hw, bg=BG_CARD)
@@ -1097,7 +1213,6 @@ def run_studio_gui(
     )
     hw_zoom_row.pack(fill="x", padx=14, pady=(0, 8))
 
-    # --- Card 2: Sensor ISO y Balance de Blancos ---
     c_sensor = _card(t_foc, "Sensor: ISO y Balance de Blancos")
 
     hw_wb_row = AppleSliderRow(
@@ -1148,7 +1263,64 @@ def run_studio_gui(
         font_size=8,
     ).pack(fill="x")
 
-    # --- Card 3: Enfoque Nativo del Lente (USB) ---
+    row_sh180 = tk.Frame(c_sensor, bg=BG_CARD)
+    row_sh180.pack(fill="x", padx=14, pady=(2, 6))
+    tk.Label(
+        row_sh180,
+        text="Obturador 180 Cine (Auto FPS)",
+        bg=BG_CARD,
+        fg=TEXT_PRIMARY,
+        font=(FONT_UI, 9),
+    ).pack(side="left")
+    sw_shutter_180 = AppleSwitch(
+        row_sh180,
+        lambda val: (
+            state.set_shutter_180(val),
+            toast_var.set("Obturador 180 activado (1 / 2xFPS)" if val else "Obturador en modo automatico"),
+        ),
+        on_color=AMBER,
+    )
+    sw_shutter_180.pack(side="right")
+
+    shutter_seg = AppleSegmentedControl(
+        c_sensor,
+        [(-1.0, "Auto"), (1.0 / 48.0, "1/48"), (1.0 / 60.0, "1/60"), (1.0 / 120.0, "1/120"), (1.0 / 250.0, "1/250")],
+        lambda sv: (
+            state.update_config(hw_shutter_180=False),
+            state.set_hardware_exposure(float(sv)),
+            toast_var.set("Obturador automatico" if float(sv) < 0 else f"Obturador manual {sv:.4f}s"),
+        ),
+        height=28,
+        parent_bg=BG_CARD,
+        well_bg=BG_WELL,
+        active_bg=BLUE,
+        font_size=8,
+    )
+    shutter_seg.pack(fill="x", padx=14, pady=(0, 8))
+
+    hw_ev_row = AppleSliderRow(
+        c_sensor,
+        label="Compensacion EV Hardware",
+        lo=-2.0,
+        hi=2.0,
+        default=0.0,
+        step=0.1,
+        fmt="{:+.1f} EV",
+        bipolar=True,
+        on_change=lambda v: state.set_hardware_exposure_bias(float(v)),
+    )
+    hw_ev_row.pack(fill="x", padx=14, pady=(0, 6))
+
+    row_aflock = tk.Frame(c_sensor, bg=BG_CARD)
+    row_aflock.pack(fill="x", padx=14, pady=(0, 10))
+    tk.Label(row_aflock, text="Bloquear AF (AF Lock)", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 9)).pack(side="left")
+    sw_af_lock = AppleSwitch(
+        row_aflock,
+        lambda val: (state.set_hardware_af_lock(val), toast_var.set("AF Bloqueado" if val else "AF Desbloqueado")),
+        on_color=GREEN,
+    )
+    sw_af_lock.pack(side="right")
+
     c_usb_foc = _card(t_foc, "Enfoque Nativo del Lente (USB)")
 
     def _on_focus_seg(mode: str) -> None:
@@ -1193,7 +1365,6 @@ def run_studio_gui(
         height=34,
     ).pack(fill="x", padx=14, pady=(6, 12))
 
-    # --- Card 4: Orientacion y Encuadre ---
     c_frame = _card(t_foc, "Orientacion y Encuadre")
     rot_seg = AppleSegmentedControl(
         c_frame,
@@ -1213,7 +1384,6 @@ def run_studio_gui(
     )
     fit_seg.pack(fill="x", padx=14, pady=(0, 12))
 
-    # --- Card 5: Opciones Rapidas ---
     c_switches = _card(t_foc, "Opciones Rapidas")
     row_m = tk.Frame(c_switches, bg=BG_CARD)
     row_m.pack(fill="x", padx=14, pady=(0, 10))
@@ -1227,7 +1397,6 @@ def run_studio_gui(
     sw_blank = AppleSwitch(row_b, lambda val: _update_cfg(blank=val), on_color=RED)
     sw_blank.pack(side="right")
 
-    # ================= TAB 3: FORMATO Y OBS =================
     t_fmt = tab_frames["formato"]
     c_res = _card(t_fmt, "Resolucion de Salida")
     res_btns: dict[tuple[int, int], ApplePillButton] = {}
@@ -1267,6 +1436,57 @@ def run_studio_gui(
         active_bg=BLUE,
     )
     codec_seg.pack(fill="x", padx=14, pady=(0, 12))
+
+    c_rec = _card(t_fmt, "Grabacion Cinema NVENC (RTX 5060 Ti)")
+    rec_codec_seg = AppleSegmentedControl(
+        c_rec,
+        [("hevc_nvenc", "HEVC NVENC"), ("h264_nvenc", "H.264 NVENC")],
+        lambda ck: _update_cfg(rec_codec=ck),
+        height=30,
+        parent_bg=BG_CARD,
+        active_bg=RED,
+        font_size=8,
+    )
+    rec_codec_seg.pack(fill="x", padx=14, pady=(0, 6))
+
+    rec_br_seg = AppleSegmentedControl(
+        c_rec,
+        [(35, "35 Mbps"), (50, "50 Mbps"), (80, "80 Mbps")],
+        lambda br: _update_cfg(rec_bitrate_mbps=int(br)),
+        height=30,
+        parent_bg=BG_CARD,
+        active_bg=BLUE,
+        font_size=8,
+    )
+    rec_br_seg.pack(fill="x", padx=14, pady=(0, 6))
+
+    rec_cont_seg = AppleSegmentedControl(
+        c_rec,
+        [("mkv", "MKV (Crash-Safe)"), ("mp4", "MP4 Fragmentado")],
+        lambda ct: _update_cfg(rec_container=ct),
+        height=30,
+        parent_bg=BG_CARD,
+        active_bg=BLUE,
+        font_size=8,
+    )
+    rec_cont_seg.pack(fill="x", padx=14, pady=(0, 8))
+
+    def do_open_recordings() -> None:
+        rec_dir = ROOT_DIR / "captures" / "recordings"
+        rec_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(rec_dir))
+        except Exception:
+            toast_var.set(str(rec_dir))
+
+    ApplePillButton(
+        c_rec,
+        "Abrir Carpeta Grabaciones",
+        do_open_recordings,
+        parent_bg=BG_CARD,
+        height=30,
+        font_size=8,
+    ).pack(fill="x", padx=14, pady=(0, 10))
 
     c_audio_hw = _card(t_fmt, "Aceleracion GPU y Audio de Estudio")
     tk.Label(
@@ -1325,10 +1545,8 @@ def run_studio_gui(
     ).pack(fill="x", padx=14, pady=(0, 12))
     _ = t_obs
 
-    # ================= TAB 4: DEEPFACE IA =================
     t_df = tab_frames["deepface"]
 
-    # --- Card 1: Control Maestro DeepFace IA ---
     c_df_master = _card(t_df, "Control Maestro DeepFace IA")
     row_df_switch = tk.Frame(c_df_master, bg=BG_CARD)
     row_df_switch.pack(fill="x", padx=14, pady=(2, 6))
@@ -1358,7 +1576,6 @@ def run_studio_gui(
     lbl_upscale_val = tk.Label(row_upscale, text="-- (ideal <2.5)", bg=BG_CARD, fg=TEXT_PRIMARY, font=(FONT_UI, 8, "bold"))
     lbl_upscale_val.pack(side="right")
 
-    # --- Card 2: Identidad Facial Objetivo ---
     c_df_identity = _card(t_df, "Identidad Facial Objetivo")
 
     row_thumb = tk.Frame(c_df_identity, bg=BG_CARD)
@@ -1414,7 +1631,6 @@ def run_studio_gui(
         font_size=9,
     ).pack(fill="x", padx=14, pady=(0, 10))
 
-    # --- Card 3: Parametros de Indetectabilidad ---
     c_df_opts = _card(t_df, "Parametros de Indetectabilidad")
 
     sl_grain = AppleSliderRow(
@@ -1489,6 +1705,18 @@ def run_studio_gui(
         hw_zoom_row.set_value(float(cfg.get("hw_zoom", 1.0)))
         hw_wb_row.set_value(float(cfg.get("hw_wb", -1)))
         hw_iso_row.set_value(float(cfg.get("hw_iso", -1)))
+        hw_ev_row.set_value(float(cfg.get("hw_ev_bias", 0.0)))
+        sw_shutter_180.set_value(bool(cfg.get("hw_shutter_180", False)))
+        sw_af_lock.set_value(bool(cfg.get("hw_af_lock", False)))
+        cprof = str(cfg.get("cinema_profile", "off"))
+        cine_seg_1.set_value(cprof if cprof in ("off", "sony_scinetone", "sony_slog3") else None)
+        cine_seg_2.set_value(cprof if cprof in ("iphone_pro", "kodak_2383", "lowlight_clean") else None)
+        scope_seg.set_value(str(cfg.get("scope_mode", "off")))
+        lpath = str(cfg.get("lut_path", "") or "").strip()
+        lut_name_var.set(f"LUT externa: {Path(lpath).name}" if lpath else "LUT externa: ninguna")
+        rec_codec_seg.set_value(str(cfg.get("rec_codec", "hevc_nvenc")))
+        rec_br_seg.set_value(int(cfg.get("rec_bitrate_mbps", 50)))
+        rec_cont_seg.set_value(str(cfg.get("rec_container", "mkv")))
         btn_mic.set_active(not bool(getattr(state.audio_engine, "muted", False)), active_bg=GREEN, active_fg="#000000")
         matched_look = None
         for lp in LOOK_PRESETS:
@@ -1513,7 +1741,6 @@ def run_studio_gui(
         sl_sim.set_value(float(cfg.get("faceswap_similarity", 0.85)))
         face_path = str(cfg.get("faceswap_face_path", "") or "")
         if face_path:
-            from pathlib import Path
             df_face_name_var.set(Path(face_path).name)
             df_face_detail_var.set("Identidad cargada")
         else:
@@ -1578,7 +1805,6 @@ def run_studio_gui(
         status_dot.itemconfigure(dot_item, fill=GREEN if live else AMBER)
         status_var.set(st["status"])
 
-        # Actualizar telemetria DeepFace
         fs_stats = st.get("faceswap", {})
         if fs_stats.get("loading"):
             df_status_var.set("Cargando redes neuronales CUDA...")
@@ -1627,6 +1853,15 @@ def run_studio_gui(
             f"{st['fps']} fps  |  {st['codec'].upper()}  |  "
             f"USB {st['usb_uptime_s']}s"
         )
+        rec_st = st.get("recording", {})
+        if rec_st.get("recording"):
+            sec = int(rec_st.get("duration_s", 0.0))
+            mm, ss = divmod(sec, 60)
+            btn_rec.set_active(True, active_bg=RED, active_fg="#FFFFFF")
+            btn_rec.set_text(f"REC {mm:02d}:{ss:02d}")
+        else:
+            btn_rec.set_active(False)
+            btn_rec.set_text("REC NVENC")
         battery_pill.update_telemetry(
             st.get("battery_level"),
             st.get("battery_charging", False),
@@ -1654,7 +1889,6 @@ def run_studio_gui(
             canvas.delete("all")
             canvas.create_image(ox, oy, anchor="nw", image=last_photo)
 
-        # Draw HUD badge if 1:1 zoom is active
         canvas.delete("zoom_hud")
         if zoom_active:
             ox, oy, dw, dh = last_draw_rect
@@ -1668,7 +1902,6 @@ def run_studio_gui(
                 tags="zoom_hud",
             )
 
-        # Draw focus reticle cleanly on top without re-encoding image
         canvas.delete("focus_ring")
         if marker_active:
             ox, oy, dw, dh = last_draw_rect

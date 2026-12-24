@@ -4,14 +4,16 @@
 <dict>
     <key>CFBundleIdentifier</key>
     <string>com.studio.iphonestudiocam</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleName</key>
     <string>iPhoneStudioCam</string>
     <key>CFBundleDisplayName</key>
-    <string>Studio Camera</string>
+    <string>Studio Camera Pro</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>3.0.0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSRequiresIPhoneOS</key>
@@ -19,11 +21,15 @@
     <key>MinimumOSVersion</key>
     <string>15.0</string>
     <key>NSCameraUsageDescription</key>
-    <string>Requerido para capturar y transmitir video de alta definicion 4K hacia OBS Studio.</string>
+    <string>Requerido para capturar y transmitir video de alta definicion 4K Display P3 y RAW DNG.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Requerido para capturar audio de estudio estereo de 48 kHz para transmisiones.</string>
+    <string>Requerido para capturar audio de estudio estereo de 48 kHz PCM.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Requerido para establecer el canal de transmision por cable USB con la PC.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Requerido para guardar videos HEVC Pro y fotos RAW DNG de 12 bits directamente en Fotos.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Requerido para guardar clips grabados en modo Cinema Pro en tu fototeca.</string>
     <key>UIRequiresFullScreen</key>
     <true/>
     <key>UIStatusBarHidden</key>

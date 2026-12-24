@@ -7,7 +7,7 @@ struct iPhoneStudioCamApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(camera: camera, server: server)
+            ContentView(camera: camera, recorder: camera.recorder, server: server)
                 .onAppear {
                     server.start(camera: camera)
                     camera.startSession()

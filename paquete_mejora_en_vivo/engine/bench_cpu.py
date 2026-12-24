@@ -1,5 +1,3 @@
-"""Costo de CPU de los bloques nuevos a 2560x1440 (sin inferencia de modelos).
-   python -I bench_cpu.py     -> pegue la salida en el informe; mida en SU maquina."""
 import sys, os, time, platform
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np

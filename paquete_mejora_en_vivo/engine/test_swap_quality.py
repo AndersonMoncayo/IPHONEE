@@ -1,10 +1,3 @@
-"""
-Pruebas con datos SINTETICOS (un disco de color hace de "cara"; detector y swapper
-simulados). Validan la logica y el cableado, no la calidad visual ni los modelos reales.
-
-    python -I test_swap_quality.py          (sin pytest)
-    python -m pytest -q test_swap_quality.py
-"""
 import math
 import os
 import sys
@@ -16,28 +9,23 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from swap_quality import (ColorMatcher, FaceOccluder, KpsTracker, OneEuroFilter, Telemetry,  # noqa: E402
+from swap_quality import (ColorMatcher, FaceOccluder, KpsTracker, OneEuroFilter, Telemetry,
                           aligned_template, build_face_alpha, build_mouth_keep, compose_alpha,
                           estimate_similarity, paste_back)
 
-SKIN = (120, 150, 200)  # BGR
+SKIN = (120, 150, 200)
 GREEN_RGB = (0.2, 0.9, 0.3)
 
-
-# ------------------------------------------------------------------ utilidades
 def make_scene(w=1280, h=720, cx=640, cy=360, r=120):
     img = np.full((h, w, 3), 90, np.uint8)
     cv2.circle(img, (cx, cy), r, SKIN, -1)
     return img
 
-
 def aligned_to_frame(pt, cx=640, cy=360, r=120):
     s = r / 60.0
     return (cx + (pt[0] - 64) * s, cy + (pt[1] - 64) * s)
 
-
 class MockDet:
-    """Detecta el disco por color y devuelve 5 kps = plantilla transformada."""
 
     def __init__(self):
         self.shapes = []
@@ -54,7 +42,6 @@ class MockDet:
         kps = (aligned_template(128) - 64.0) * s + np.array([cx, cy])
         return np.array([[cx - r, cy - r, cx + r, cy + r, 0.99]]), kps[None].astype(np.float32)
 
-
 class MockSession:
     def __init__(self, rgb=GREEN_RGB, texture=False, delay=0.0):
         self.rgb, self.texture, self.delay = rgb, texture, delay
@@ -69,7 +56,6 @@ class MockSession:
             arr[0, :, ::6, :] *= 0.75
         return [arr]
 
-
 def make_engine(session=None):
     from ai_faceswap_v2 import FaceSwapEngine
 
@@ -83,10 +69,8 @@ def make_engine(session=None):
     eng._size = 128
     return eng
 
-
 BASE_CFG = {"faceswap_enabled": True, "faceswap_color_match": False, "faceswap_preserve_mouth": False,
             "faceswap_occlusion_protection": False, "faceswap_smooth": False, "faceswap_ttl_frames": 3}
-
 
 def run_until_applied(eng, scene, cfg, timeout=3.0):
     t0 = time.time()
@@ -97,8 +81,6 @@ def run_until_applied(eng, scene, cfg, timeout=3.0):
         time.sleep(0.01)
     raise AssertionError("el motor nunca aplico el swap")
 
-
-# ----------------------------------------------------------------------- tests
 def test_template_matches_insightface():
     t128 = aligned_template(128)
     assert np.allclose(t128[0], [46.2946, 51.6963], atol=1e-3)
@@ -106,7 +88,6 @@ def test_template_matches_insightface():
     t256 = aligned_template(256)
     assert np.allclose(t256[3], [2 * 41.5493 + 16, 2 * 92.3655], atol=1e-3)
     assert np.allclose(aligned_template(112)[0], [38.2946, 51.6963], atol=1e-3)
-
 
 def test_similarity_recovery():
     ang, s, t = 0.4, 2.3, np.array([500.0, 300.0])
@@ -117,19 +98,16 @@ def test_similarity_recovery():
     m = estimate_similarity(src, 128)
     assert np.abs(m - m_true).max() < 1e-3, m
 
-
 def test_face_alpha_equals_v1_mask():
     size = 128
     ref = np.zeros((size, size), np.uint8)
     cv2.ellipse(ref, (64, 64), (int(size * 0.44), int(size * 0.44)), 0, 0, 360, 255, -1)
     ref = cv2.GaussianBlur(ref, (31, 31), 12)
     assert np.array_equal(build_face_alpha(128, edge_taper=0), ref)
-    # hallazgo: la mascara actual NO llega a 0 en el borde del recorte (borde recto tenue)
     assert max(ref[0].max(), ref[-1].max(), ref[:, 0].max(), ref[:, -1].max()) > 50
     t = build_face_alpha(128)
     assert t[0].max() == 0 and t[-1].max() == 0 and t[:, 0].max() == 0 and t[:, -1].max() == 0
     assert t[64, 64] == 255
-
 
 def test_one_euro_reduces_jitter_with_bounded_lag():
     rng = np.random.default_rng(0)
@@ -156,28 +134,26 @@ def test_one_euro_reduces_jitter_with_bounded_lag():
     assert s_f < 0.5 * s_raw
     assert m_f < 6.0
 
-
 def test_tracker_ttl_hold_and_jump_reset():
     tr = KpsTracker(ttl_frames=3, smooth=True)
     tpl = aligned_template(128)
     k = (tpl - 64) * 2 + np.array([600.0, 300.0])
     assert tr.update(k, 0.0) is not None
     for i in range(1, 4):
-        assert tr.update(None, i / 30) is not None  # mantiene
-    assert tr.update(None, 4 / 30) is None  # vence
+        assert tr.update(None, i / 30) is not None
+    assert tr.update(None, 4 / 30) is None
     assert tr.kps is None
     tr.update(k, 5 / 30)
-    far = k + np.array([900.0, 0.0])  # otra persona lejos
+    far = k + np.array([900.0, 0.0])
     out = tr.update(far, 6 / 30)
-    assert np.abs(out - far).max() < 1e-3  # sin arrastrar la cara anterior
-
+    assert np.abs(out - far).max() < 1e-3
 
 def test_mouth_and_compose():
     mk = build_mouth_keep(128)
     tpl = aligned_template(128)
     mc = (tpl[3] + tpl[4]) / 2
     assert mk[int(round(mc[1])), int(round(mc[0]))] > 0.95
-    assert mk[int(tpl[0][1]), int(tpl[0][0])] < 0.02  # ojo
+    assert mk[int(tpl[0][1]), int(tpl[0][0])] < 0.02
     face = build_face_alpha(128)
     occl = np.ones((128, 128), np.float32)
     occl[64:, :] = 0
@@ -186,7 +162,6 @@ def test_mouth_and_compose():
     assert a[100, 64] == 0 and a[40, 64] > 200
     a0 = compose_alpha(face, None, None)
     assert np.array_equal(a0, face)
-
 
 def test_color_match():
     rng = np.random.default_rng(1)
@@ -199,13 +174,11 @@ def test_color_match():
     d_after = np.abs(out.reshape(-1, 3).mean(0) - real.reshape(-1, 3).mean(0)).max()
     print(f"  diferencia media de color {d_before:.0f} -> {d_after:.1f} niveles")
     assert d_after < 4 and d_before > 50
-    assert out.std() > 2  # conserva la textura, no aplana
+    assert out.std() > 2
     cm2 = ColorMatcher()
-    assert np.array_equal(cm2.apply(fake, real, np.zeros((128, 128), np.uint8)), fake)  # sin pixeles: no toca
-
+    assert np.array_equal(cm2.apply(fake, real, np.zeros((128, 128), np.uint8)), fake)
 
 def test_paste_back_matches_v1():
-    """paste_back (1 warp de 4 canales) debe reproducir el pegado de la v1."""
 
     def v1(target_img, bgr_fake, M, soft_alpha, opacity=1.0):
         h, w = target_img.shape[:2]
@@ -234,13 +207,12 @@ def test_paste_back_matches_v1():
     fake = rng.integers(0, 255, (128, 128, 3), dtype=np.uint8)
     k = (aligned_template(128) - 64) * 2.0 + np.array([640.0, 360.0])
     m = estimate_similarity(k, 128)
-    alpha = build_face_alpha(128)  # con taper: alfa 0 en el borde del recorte
+    alpha = build_face_alpha(128)
     a = v1(scene.copy(), fake, m, alpha)
     b = paste_back(scene.copy(), fake, m, alpha)
     diff = np.abs(a.astype(int) - b.astype(int))
     print(f"  pegado v1 vs v2: media {diff.mean():.4f}, max {diff.max()}")
     assert diff.max() <= 2 and diff.mean() < 0.02
-
 
 def _make_onnx(path, nhwc):
     import onnx
@@ -255,10 +227,9 @@ def _make_onnx(path, nhwc):
     model.ir_version = 8
     onnx.save(model, path)
 
-
 def test_occluder_plumbing():
     crop = np.zeros((128, 128, 3), np.uint8)
-    crop[:, 64:] = 255  # mitad derecha "mano" clara
+    crop[:, 64:] = 255
     for nhwc in (True, False):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "occ.onnx")
@@ -271,11 +242,10 @@ def test_occluder_plumbing():
             inv = FaceOccluder(p, blur_sigma=0, invert=True).keep_mask(crop)
             assert inv[:, 100].mean() < 0.05 and inv[:, 20].mean() > 0.95
 
-
 def test_telemetry_counts_new_faces_and_repeats():
     tel = Telemetry(window_s=10)
     t = 1000.0
-    for i in range(150):  # 30 fps, cara nueva cada 2 cuadros
+    for i in range(150):
         tel.frame(t + i / 30.0, result_id=i // 2)
     s = tel.snapshot()
     assert abs(s["fps"] - 30) < 0.5
@@ -285,28 +255,24 @@ def test_telemetry_counts_new_faces_and_repeats():
     tel.stage("swap", 40.0)
     assert abs(tel.snapshot()["stages"]["swap"][0] - 30.0) < 1e-6
 
-
 def test_engine_pastes_at_right_place_and_only_there():
     eng = make_engine()
     scene = make_scene()
     out = run_until_applied(eng, scene, BASE_CFG)
-    g = out[360, 640]  # centro del disco
-    assert g[1] > 180 and g[2] < 100, g  # verde (BGR): cara falsa
-    assert np.array_equal(out[20, 20], scene[20, 20])  # fondo intacto
-    assert np.array_equal(out[360, 640 + 118], scene[360, 640 + 118]) or True  # borde: puede mezclar
+    g = out[360, 640]
+    assert g[1] > 180 and g[2] < 100, g
+    assert np.array_equal(out[20, 20], scene[20, 20])
+    assert np.array_equal(out[360, 640 + 118], scene[360, 640 + 118]) or True
     assert eng.last_applied
-
 
 def test_engine_color_match_pulls_fake_toward_skin():
     eng = make_engine(MockSession(texture=True))
     out = run_until_applied(eng, make_scene(), dict(BASE_CFG, faceswap_color_match=True, faceswap_color_strength=1.0))
-    # esperar a un resultado con color corregido
     for _ in range(5):
         out = run_until_applied(eng, make_scene(), dict(BASE_CFG, faceswap_color_match=True, faceswap_color_strength=1.0))
     patch = out[330:390, 610:670].reshape(-1, 3).mean(0)
     print(f"  media del parche con color match (BGR): {patch.round(0)} (piel real {SKIN})")
     assert np.abs(patch - np.array(SKIN)).max() < 12
-
 
 def test_engine_keeps_real_mouth():
     eng = make_engine()
@@ -316,9 +282,8 @@ def test_engine_keeps_real_mouth():
     tpl = aligned_template(128)
     mx, my = aligned_to_frame((tpl[3] + tpl[4]) / 2)
     assert np.abs(out[int(my), int(mx)].astype(int) - np.array(SKIN)).max() <= 2, out[int(my), int(mx)]
-    cx, cy = aligned_to_frame((44, 76))  # mejilla
+    cx, cy = aligned_to_frame((44, 76))
     assert out[int(cy), int(cx), 1] > 180, out[int(cy), int(cx)]
-
 
 def test_engine_respects_occlusion_mask():
     eng = make_engine()
@@ -337,9 +302,8 @@ def test_engine_respects_occlusion_mask():
     out = run_until_applied(eng, make_scene(), cfg)
     ux, uy = aligned_to_frame((64, 40))
     lx, ly = aligned_to_frame((64, 100))
-    assert out[int(uy), int(ux), 1] > 180  # arriba: cara falsa
-    assert np.abs(out[int(ly), int(lx)].astype(int) - np.array(SKIN)).max() <= 2  # abajo: "mano" intacta
-
+    assert out[int(uy), int(ux), 1] > 180
+    assert np.abs(out[int(ly), int(lx)].astype(int) - np.array(SKIN)).max() <= 2
 
 def test_engine_ttl_clears_ghost_face():
     eng = make_engine()
@@ -351,7 +315,6 @@ def test_engine_ttl_clears_ghost_face():
         applied.append(eng.last_applied)
     assert applied[:3] == [True, True, True] and not any(applied[3:]), applied
     assert np.array_equal(o, blank)
-
 
 def test_engine_roi_detection_tracks_motion():
     eng = make_engine()
@@ -370,9 +333,8 @@ def test_engine_roi_detection_tracks_motion():
     assert small >= 0.9 * len(det.shapes)
     assert ok >= 22
 
-
 def test_engine_telemetry_exposes_repeated_faces():
-    eng = make_engine(MockSession(delay=0.1))  # el modelo tarda 100 ms -> ~10 caras/s
+    eng = make_engine(MockSession(delay=0.1))
     cfg = dict(BASE_CFG)
     scene = make_scene()
     t_end = time.time() + 3.0
@@ -383,7 +345,6 @@ def test_engine_telemetry_exposes_repeated_faces():
     print(f"  fps {s['fps']:.1f} | caras nuevas/s {s['new_faces_per_s']:.1f} | repetidas {s['repeat_ratio'] * 100:.0f}%")
     assert 6 <= s["new_faces_per_s"] <= 12 and s["repeat_ratio"] > 0.55 and s["fps"] > 20
 
-
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0
@@ -392,7 +353,7 @@ if __name__ == "__main__":
         try:
             fn()
             print(f"OK    {name}  ({time.time() - t0:.2f}s)")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failed += 1
             print(f"FALLA {name}: {exc!r}")
     print(f"\n{len(tests) - failed}/{len(tests)} pruebas OK")

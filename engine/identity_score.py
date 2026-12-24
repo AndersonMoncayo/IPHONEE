@@ -1,16 +1,3 @@
-"""
-identity_score.py - mide que tan "identico" al objetivo sale el swap (similitud ArcFace).
-
-Compara la cara de cada cuadro de un video contra la foto objetivo con el mismo
-modelo que usa el motor (buffalo_l / w600k_r50). Es una MEDIDA, no un juicio:
-no existe un umbral universal; sirve para comparar A contra B y contra la
-entrada SIN swap (linea base).
-
-Uso (en el venv del engine):
-  python -I identity_score.py --target frames_audit_12.jpg --video salida_con_swap.mp4
-  python -I identity_score.py --target frames_audit_12.jpg --video salida_con_swap.mp4 --baseline entrada_sin_swap.mp4
-Graba la salida de OBS (con swap) y, aparte, la entrada sin swap, con el mismo guion de 60 s.
-"""
 from __future__ import annotations
 
 import argparse
@@ -19,9 +6,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-
 def summarize(sims: List[float], n_frames: int) -> Dict[str, float]:
-    """Resumen de similitudes por cuadro (n_frames = cuadros muestreados)."""
     out: Dict[str, float] = {"frames": float(n_frames), "con_cara_%": 100.0 * len(sims) / max(n_frames, 1)}
     if not sims:
         return out
@@ -31,7 +16,6 @@ def summarize(sims: List[float], n_frames: int) -> Dict[str, float]:
     for th in (0.3, 0.4, 0.5, 0.6):
         out[f">={th}_%"] = 100.0 * float((a >= th).mean())
     return out
-
 
 def score_video(app, target_emb: np.ndarray, path: str, every: int) -> Dict[str, float]:
     import cv2
@@ -56,12 +40,10 @@ def score_video(app, target_emb: np.ndarray, path: str, every: int) -> Dict[str,
     cap.release()
     return summarize(sims, n)
 
-
 def show(title: str, r: Dict[str, float]) -> None:
     print(f"\n== {title} ==")
     for k, v in r.items():
         print(f"  {k:<12} {v:8.3f}" if not k.endswith("%") else f"  {k:<12} {v:7.1f} %")
-
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -88,7 +70,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         show("ENTRADA sin swap vs objetivo (linea base)", score_video(app, t, a.baseline, a.every))
         print("\nSi la media de la salida no supera claramente a la linea base, el swap no esta acercando la identidad.")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

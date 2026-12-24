@@ -1,9 +1,3 @@
-"""
-iPhone Studio Camera - High-Performance Real-Time Neural Face Swap Engine
-Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-Lead Architect: Moncayo
-"""
-
 from __future__ import annotations
 
 import logging
@@ -19,9 +13,7 @@ import numpy as np
 
 LOG = logging.getLogger("DeepFaceIA")
 
-
 def _setup_cuda_environment() -> None:
-    """Configura las rutas dinamicas para CUDA y cuDNN en Windows."""
     cuda_paths = [
         r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2\bin\x64",
         r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.0\bin\x64",
@@ -47,12 +39,9 @@ def _setup_cuda_environment() -> None:
                 except Exception:
                     pass
 
-
 _setup_cuda_environment()
 
-# Cache de plantilla de mascara eliptica difusa (128x128)
 _SOFT_ALPHA_128: Optional[np.ndarray] = None
-
 
 def _get_soft_alpha_128() -> np.ndarray:
     global _SOFT_ALPHA_128
@@ -66,7 +55,6 @@ def _get_soft_alpha_128() -> np.ndarray:
         _SOFT_ALPHA_128 = mask
     return _SOFT_ALPHA_128
 
-
 def _fast_paste_back(
     target_img: np.ndarray,
     bgr_fake: np.ndarray,
@@ -74,7 +62,6 @@ def _fast_paste_back(
     soft_alpha: np.ndarray,
     opacity: float = 1.0,
 ) -> np.ndarray:
-    """Pega el rostro sintetizado usando la inversa afin restringida al bounding box de salida."""
     h, w = target_img.shape[:2]
     face_h, face_w = bgr_fake.shape[:2]
     IM = cv2.invertAffineTransform(M)
@@ -115,15 +102,12 @@ def _fast_paste_back(
     alpha_3c = cv2.merge([alpha_crop, alpha_crop, alpha_crop])
     inv_alpha = 255 - alpha_3c
 
-    # Fused SIMD uint8 blending via OpenCV
     a_fake = cv2.multiply(bgr_fake_crop, alpha_3c, scale=1.0 / 255.0)
     a_tgt = cv2.multiply(target_crop, inv_alpha, scale=1.0 / 255.0)
     target_img[y1p:y2p, x1p:x2p] = cv2.add(a_fake, a_tgt)
     return target_img
 
-
 class FaceSwapEngine:
-    """Motor desacoplado asincrono de intercambio facial para streaming a 60 FPS."""
 
     MAX_TARGET_JUMP = 2.0
     MAX_TARGET_SCALE = 1.5
@@ -139,7 +123,6 @@ class FaceSwapEngine:
         self._load_error: Optional[str] = None
         self._last_inference_ms = 0.0
 
-        # Asynchronous job queue and results
         self._jobs: queue.Queue = queue.Queue(maxsize=1)
         self._worker_lock = threading.Lock()
         self._latest_result: Optional[Tuple[str, np.ndarray]] = None
@@ -151,7 +134,6 @@ class FaceSwapEngine:
         self._models_dir = Path.home() / ".insightface" / "models"
         self._swapper_path = self._models_dir / "inswapper_128.onnx"
 
-        # Worker thread
         self._worker_thread = threading.Thread(
             target=self._async_worker_loop, name="DeepFaceAsyncWorker", daemon=True
         )
@@ -201,7 +183,6 @@ class FaceSwapEngine:
 
                 providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
-                # Cargar detector ligero (solo modulo detection para no saturar con reconocimiento/edad)
                 det_app = insightface.app.FaceAnalysis(
                     name="buffalo_l",
                     root=str(self._models_dir.parent),
@@ -210,7 +191,6 @@ class FaceSwapEngine:
                 )
                 det_app.prepare(ctx_id=0, det_size=(320, 320))
 
-                # Cargar modelo Inswapper 128
                 if not self._swapper_path.exists():
                     raise FileNotFoundError(
                         f"Modelo Inswapper no encontrado en {self._swapper_path}"
@@ -258,7 +238,6 @@ class FaceSwapEngine:
                 return False
 
             import insightface
-            # Usar FaceAnalysis completo con reconocimiento solo para extraer el embedding de la foto origen una sola vez
             rec_app = insightface.app.FaceAnalysis(
                 name="buffalo_l",
                 root=str(self._models_dir.parent),
@@ -282,7 +261,6 @@ class FaceSwapEngine:
 
             embedding = target.normed_embedding
 
-            # Miniatura
             x1, y1, x2, y2 = [int(v) for v in target.bbox]
             h, w = bgr.shape[:2]
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
@@ -307,7 +285,6 @@ class FaceSwapEngine:
             return False
 
     def _async_worker_loop(self) -> None:
-        """Hilo de fondo que ejecuta la inferencia Inswapper en GPU sin frenar la camara."""
         while True:
             try:
                 job = self._jobs.get()
@@ -321,7 +298,6 @@ class FaceSwapEngine:
 
                 t0 = time.perf_counter()
 
-                # Preprocesar imagen alineada a tensor DNN
                 blob = cv2.dnn.blobFromImage(
                     aimg,
                     1.0 / swapper.input_std,
@@ -338,7 +314,6 @@ class FaceSwapEngine:
                 fake = np.clip(255 * pred.transpose((0, 2, 3, 1))[0], 0, 255).astype(np.uint8)
                 bgr_fake = np.ascontiguousarray(fake[:, :, ::-1])
 
-                # Reinyeccion de textura y micro-poros en el espacio alineado 128x128 (< 0.2 ms)
                 if grain_strength > 0.01:
                     orig_gray = cv2.cvtColor(aimg, cv2.COLOR_BGR2GRAY)
                     blurred = cv2.GaussianBlur(orig_gray, (0, 0), sigmaX=1.2)
@@ -361,7 +336,6 @@ class FaceSwapEngine:
                 LOG.debug("Error en worker DeepFace: %s", exc)
 
     def swap_frame(self, frame_bgr: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
-        """Paso critico síncrono ultra-rapido (<7 ms): alinea y pega con la transformacion actual."""
         if not self.is_ready():
             return frame_bgr
 
@@ -380,9 +354,7 @@ class FaceSwapEngine:
         try:
             from insightface.utils import face_align
 
-            # 1. Deteccion de rostro optimizada en resolucion escalada (640w max)
             self._det_count += 1
-            # Si ya tenemos un rostro y estamos entre cuadros, podemos usar tracking ligero cada 2 cuadros
             run_detection = (self._det_count % 2 == 0) or (self._cached_kps is None)
 
             if run_detection:
@@ -410,11 +382,9 @@ class FaceSwapEngine:
             if kps is None:
                 return frame_bgr
 
-            # 2. Extraer recorte alineado 128x128 y matriz de similitud M del cuadro ACTUAL
             kps_f32 = np.asarray(kps, dtype=np.float32)
             aimg, M = face_align.norm_crop2(frame_bgr, kps_f32, 128)
 
-            # 3. Enviar al hilo asincrono de GPU (si la cola esta llena, descarta cuadros viejos)
             grain_strength = float(cfg.get("faceswap_grain_reinject", 0.65))
             job = (gen, swapper, embedding, aimg, grain_strength, target_path)
             try:
@@ -429,7 +399,6 @@ class FaceSwapEngine:
                 except queue.Full:
                     pass
 
-            # 4. Obtener el ultimo resultado computado en GPU
             with self._worker_lock:
                 res = self._latest_result
 
@@ -438,7 +407,6 @@ class FaceSwapEngine:
 
             bgr_fake = res[1]
 
-            # 5. Pegar con suavizado eliptico ultra-rapido (<2ms) en la posicion exacta del cuadro actual
             soft_alpha = _get_soft_alpha_128()
             similarity = float(cfg.get("faceswap_similarity", 0.85))
             swapped = _fast_paste_back(

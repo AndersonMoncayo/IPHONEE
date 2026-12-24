@@ -1,8 +1,3 @@
-"""
-Benchmark y Verificacion Cuantitativa de Ciclo de Vida USB y Medicion de Latencia
-Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -34,9 +29,7 @@ CMD_SET_FORMAT = 0x02
 CMD_ACTIVE_CFG = 0x03
 CODEC_HEVC = 1
 
-
 async def is_screen_awake(dev: Any) -> tuple[bool, tuple[tuple[int, int], ...]]:
-    """Toma captura de pantalla via ScreenshotService con conexion fresh y verifica si no es captura negra."""
     try:
         if isinstance(dev, str):
             ld = await create_using_usbmux(serial=dev)
@@ -54,9 +47,7 @@ async def is_screen_awake(dev: Any) -> tuple[bool, tuple[tuple[int, int], ...]]:
     except Exception:
         return False, ((0, 0), (0, 0), (0, 0))
 
-
 async def measure_single_frame_decode(target: Any, width: int = 2560, height: int = 1440, fps: int = 30) -> float:
-    """Conecta al puerto 4699, envia handshake, espera y decodifica el primer frame HEVC, retornando el tiempo."""
     t0 = time.perf_counter()
     mux = await usbmux.create_mux()
     sock = await mux.connect(target, USB_PORT)
@@ -64,14 +55,12 @@ async def measure_single_frame_decode(target: Any, width: int = 2560, height: in
     sock.settimeout(2.5)
 
     try:
-        # Enviar handshake de inicializacion
         buf = bytearray()
         buf.extend(struct.pack("<III", CMD_CLIENT_INFO, 0, 0))
         buf.extend(struct.pack("<IIIIIf", CMD_SET_FORMAT, 1, CODEC_HEVC, width, height, float(fps)))
         buf.extend(struct.pack("<IIII", CMD_ACTIVE_CFG, 0, 0, 2))
         sock.sendall(bytes(buf))
 
-        # Esperar respuesta handshake y primer paquete de video
         codec = av.CodecContext.create("hevc", "r")
         raw_buffer = bytearray()
 
@@ -81,7 +70,6 @@ async def measure_single_frame_decode(target: Any, width: int = 2560, height: in
                 raise RuntimeError("Socket cerrado inesperadamente")
             raw_buffer.extend(chunk)
 
-            # Buscar paquete 0x0b (video payload)
             while len(raw_buffer) >= 8:
                 cmd, length = struct.unpack("<II", raw_buffer[:8])
                 if len(raw_buffer) < 8 + length:
@@ -90,7 +78,6 @@ async def measure_single_frame_decode(target: Any, width: int = 2560, height: in
                 del raw_buffer[: 8 + length]
 
                 if cmd == 0x0B and len(payload) > 16:
-                    # Parsear payload de video
                     nal_data = payload[16:]
                     packets = codec.parse(nal_data)
                     for pkt in packets:
@@ -108,9 +95,7 @@ async def measure_single_frame_decode(target: Any, width: int = 2560, height: in
         except Exception:
             pass
 
-
 async def ensure_app_running_hot(target: Any) -> None:
-    """Asegura que iriun.usb.webcam este corriendo y escuchando en el puerto 4699."""
     for _ in range(2):
         mux = await usbmux.create_mux()
         try:
@@ -121,7 +106,6 @@ async def ensure_app_running_hot(target: Any) -> None:
         except Exception:
             await mux.close()
 
-    # Si no estaba corriendo, lanzarla una vez via DVT con conexion fresh
     ld = await create_using_usbmux(serial=target.serial)
     try:
         await auto_mount(ld)
@@ -143,9 +127,7 @@ async def ensure_app_running_hot(target: Any) -> None:
             await mux.close()
     raise RuntimeError("No se pudo iniciar iriun.usb.webcam en puerto 4699 para modo caliente")
 
-
 async def run_scenario_hot_4699(target: Any, runs: int = 5) -> dict[str, Any]:
-    """Escenario 1: Caliente con 4699 ya abierto en el iPhone (5 corridas)."""
     print(f"\n--- Iniciando Escenario 1: Caliente con puerto {USB_PORT} abierto ({runs} corridas) ---")
     await ensure_app_running_hot(target)
     timings: list[float] = []
@@ -176,16 +158,13 @@ async def run_scenario_hot_4699(target: Any, runs: int = 5) -> dict[str, Any]:
     print(f"  Resultado Escenario 1: Mediana = {med:.4f} s | Min = {mn:.4f} s | Max = {mx:.4f} s | Rango = {rng:.4f} s")
     return res
 
-
 async def run_scenario_dvt_screen_on(target: Any, runs: int = 5) -> dict[str, Any]:
-    """Escenario 2: DVT Launch con pantalla encendida (5 corridas)."""
     print(f"\n--- Iniciando Escenario 2: DVT Launch con pantalla encendida ({runs} corridas) ---")
     timings: list[float] = []
 
     for i in range(1, runs + 1):
         t_start = time.perf_counter()
         try:
-            # 1. Matar el proceso previo con conexion fresh para forzar arranque en frio via DVT
             ld_kill = await create_using_usbmux(serial=target.serial)
             try:
                 async with DvtProvider(ld_kill) as dvt:
@@ -197,13 +176,11 @@ async def run_scenario_dvt_screen_on(target: Any, runs: int = 5) -> dict[str, An
                 pass
             await asyncio.sleep(0.4)
 
-            # 2. Lanzar fresh con conexion nueva
             ld_launch = await create_using_usbmux(serial=target.serial)
             async with DvtProvider(ld_launch) as dvt:
                 async with ProcessControl(dvt) as pc:
                     await pc.launch(BUNDLE_ID, kill_existing=False)
 
-            # 3. Esperar que el puerto abra
             opened = False
             for _ in range(25):
                 await asyncio.sleep(0.12)
@@ -220,7 +197,6 @@ async def run_scenario_dvt_screen_on(target: Any, runs: int = 5) -> dict[str, An
             if not opened:
                 raise TimeoutError("Puerto 4699 no abrio tras DVT launch")
 
-            # 4. Decodificar primer frame
             t_decode = await measure_single_frame_decode(target)
             total_time = (time.perf_counter() - t_start)
             timings.append(total_time)
@@ -246,15 +222,12 @@ async def run_scenario_dvt_screen_on(target: Any, runs: int = 5) -> dict[str, An
     print(f"  Resultado Escenario 2: Mediana = {med:.4f} s | Min = {mn:.4f} s | Max = {mx:.4f} s | Rango = {rng:.4f} s")
     return res
 
-
 async def test_power_assertion_live(serial: str) -> dict[str, Any]:
-    """Prueba 2: Power Assertion durante 3 minutos con captura cada 30s precedida de un CONTROL sin asercion."""
     print("\n==================================================================")
     print("--- INICIANDO PRUEBA DE POWER ASSERTION CON CONTROL PREVIO ---")
     print("==================================================================")
     ld_cfg = await create_using_usbmux(serial=serial)
 
-    # 1. Regla estricta: leer valor original de SBAutoDimTime y restaurar en finally
     orig_val = None
     had_orig_val = False
     try:
@@ -266,16 +239,12 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
         print("  [CONFIG] SBAutoDimTime no estaba fijado previamente en lockdown (estado original: default/unset).")
 
     try:
-        # Intentar fijar SBAutoDimTime = 30
         try:
             await ld_cfg.set_value(30, key="SBAutoDimTime", domain="com.apple.SpringBoard")
             print("  [CONFIG] Configurado transitoriamente SBAutoDimTime = 30 segundos via lockdown.")
         except Exception as e:
             print("  [CONFIG] Aviso al intentar fijar SBAutoDimTime:", e)
 
-        # -------------------------------------------------------------
-        # FASE 0: VERIFICACION DE ESTADO INICIAL PARA EL CONTROL
-        # -------------------------------------------------------------
         awake, ext = await is_screen_awake(serial)
         if not awake:
             print("\n  [CONTROL PREVIO] La pantalla esta actualmente en CAPTURA NEGRA.")
@@ -290,9 +259,6 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
             if not awake:
                 return {"status": "NO VERIFICADO", "reason": "No se encendio la pantalla para el control previo"}
 
-        # -------------------------------------------------------------
-        # FASE 1: CONTROL SIN ASERCION (Verificar que se apaga a los 30s)
-        # -------------------------------------------------------------
         print("\n--- FASE 1: CONTROL SIN ASERCION (Verificar auto-apagado a 30s) ---")
         print("  Esperando hasta 45 segundos SIN tocar el iPhone y SIN asercion activa...")
         t_ctrl_start = time.perf_counter()
@@ -327,9 +293,6 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
                     "reason": "Control previo fallido: la pantalla no se apago por si sola a los 30s",
                 }
 
-        # -------------------------------------------------------------
-        # FASE 2: PRUEBA CON ASERCION (PreventUserIdleDisplaySleep)
-        # -------------------------------------------------------------
         print("\n--- FASE 2: PRUEBA CON ASERCION (PreventUserIdleDisplaySleep) ---")
         print("  La pantalla esta apagada (comprobado en control).")
         print("  Por favor, enciende la pantalla del iPhone ahora (toca la pantalla o presiona Inicio)...")
@@ -388,7 +351,6 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
             print(f"  Error en prueba Power Assertion: {e}")
             return {"status": "NO VERIFICADO", "error": str(e)}
     finally:
-        # Restauracion obligatoria e incondicional del estado original
         try:
             ld_rest = await create_using_usbmux(serial=serial)
             if had_orig_val:
@@ -399,7 +361,6 @@ async def test_power_assertion_live(serial: str) -> dict[str, Any]:
                 print("  [CONFIG] SBAutoDimTime restaurado con exito (removido del dominio de lockdown, estado original).")
         except Exception as rest_err:
             print(f"  [CONFIG] Aviso al restaurar SBAutoDimTime: {rest_err}")
-
 
 async def main():
     parser = argparse.ArgumentParser(description="Lifecycle Benchmark y Medicion de Latencia")
@@ -445,7 +406,6 @@ async def main():
         print("\n=== RESUMEN PRUEBA POWER ASSERTION ===")
         print(res)
     elif cli_args.only == "modeA":
-        # Flujo Modo A
         if awake:
             print("Pantalla encendida. Bloqueando pantalla para preparar medicion de Modo A...")
             try:
@@ -482,7 +442,6 @@ async def main():
         else:
             print("Tiempo de espera agotado (60s sin toque).")
     else:
-        # all
         if awake:
             res1 = await run_scenario_hot_4699(target, runs=5)
             res2 = await run_scenario_dvt_screen_on(target, runs=5)
@@ -494,7 +453,6 @@ async def main():
         else:
             print("\nLa pantalla esta actualmente en CAPTURA NEGRA.")
             print("Usa --only hot, --only dvt, --only modeA, o --only power para ejecutar pruebas individuales.")
-
 
 if __name__ == "__main__":
     asyncio.run(main())

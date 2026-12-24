@@ -1,10 +1,4 @@
-"""
-iPhone Studio Camera - Optical Processor & Configuration Store
-Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-Lead Architect: Moncayo
-"""
-
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import copy
 import json
@@ -15,6 +9,13 @@ from typing import Any
 
 import cv2
 import numpy as np
+
+from cinema_pipeline import (
+    CINEMA_PROFILES,
+    SCOPE_MODES,
+    CinemaColorEngine,
+    apply_luma_unsharp,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT_DIR / "config.json"
@@ -158,13 +159,30 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "faceswap_swapper_path": "",
     "debug_osd": False,
     "ios_lock_on_exit": True,
+    "auto_wake_restart": False,
+    "cinema_profile": "off",
+    "lut_path": "",
+    "lut_strength": 0.85,
+    "filmic_rolloff": 0.0,
+    "shadows": 0.0,
+    "highlights": 0.0,
+    "vibrance": 1.0,
+    "denoise": 0.0,
+    "halation": 0.0,
+    "film_grain": 0.0,
+    "scope_mode": "off",
+    "hw_shutter": -1.0,
+    "hw_shutter_180": False,
+    "hw_ev_bias": 0.0,
+    "hw_af_lock": False,
+    "rec_codec": "hevc_nvenc",
+    "rec_bitrate_mbps": 50,
+    "rec_container": "mkv",
 }
 
 _CONFIG_LOCK = threading.Lock()
 
-
 def sanitize_config(raw: dict[str, Any]) -> dict[str, Any]:
-    """Validate and clamp configuration dictionary against strict studio bounds."""
     cfg = copy.deepcopy(DEFAULT_CONFIG)
     if not isinstance(raw, dict):
         return cfg
@@ -264,23 +282,46 @@ def sanitize_config(raw: dict[str, Any]) -> dict[str, Any]:
         cfg["debug_osd"] = bool(raw["debug_osd"])
     if "ios_lock_on_exit" in raw:
         cfg["ios_lock_on_exit"] = bool(raw["ios_lock_on_exit"])
+    if "auto_wake_restart" in raw:
+        cfg["auto_wake_restart"] = bool(raw["auto_wake_restart"])
+    if "cinema_profile" in raw and str(raw.get("cinema_profile", "off")).lower() in CINEMA_PROFILES:
+        cfg["cinema_profile"] = str(raw["cinema_profile"]).lower()
+    if "lut_path" in raw:
+        cfg["lut_path"] = str(raw.get("lut_path", "") or "")
+    _clamp_float("lut_strength", 0.0, 1.0, 2)
+    _clamp_float("filmic_rolloff", 0.0, 1.0, 2)
+    _clamp_float("shadows", -1.0, 1.0, 2)
+    _clamp_float("highlights", -1.0, 1.0, 2)
+    _clamp_float("vibrance", 0.0, 2.0, 2)
+    _clamp_float("denoise", 0.0, 1.0, 2)
+    _clamp_float("halation", 0.0, 1.0, 2)
+    _clamp_float("film_grain", 0.0, 1.0, 2)
+    if "scope_mode" in raw and str(raw.get("scope_mode", "off")).lower() in SCOPE_MODES:
+        cfg["scope_mode"] = str(raw["scope_mode"]).lower()
+    _clamp_float("hw_shutter", -1.0, 0.5, 5)
+    if "hw_shutter_180" in raw:
+        cfg["hw_shutter_180"] = bool(raw["hw_shutter_180"])
+    _clamp_float("hw_ev_bias", -2.0, 2.0, 2)
+    if "hw_af_lock" in raw:
+        cfg["hw_af_lock"] = bool(raw["hw_af_lock"])
+    if "rec_codec" in raw and str(raw.get("rec_codec", "hevc_nvenc")).lower() in ("hevc_nvenc", "h264_nvenc", "libx264"):
+        cfg["rec_codec"] = str(raw["rec_codec"]).lower()
+    _clamp_int("rec_bitrate_mbps", 15, 120)
+    if "rec_container" in raw and str(raw.get("rec_container", "mkv")).lower() in ("mkv", "mp4"):
+        cfg["rec_container"] = str(raw["rec_container"]).lower()
     return cfg
 
-
 def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
-    """Load persistent settings from JSON file or return sanitized defaults."""
     with _CONFIG_LOCK:
         if not path.exists():
             return copy.deepcopy(DEFAULT_CONFIG)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
             return sanitize_config(data)
         except Exception:
             return copy.deepcopy(DEFAULT_CONFIG)
 
-
 def save_config(cfg: dict[str, Any], path: Path = CONFIG_PATH) -> None:
-    """Persist settings atomically so abrupt shutdown never corrupts config.json."""
     clean = sanitize_config(cfg)
     with _CONFIG_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -297,9 +338,7 @@ def save_config(cfg: dict[str, Any], path: Path = CONFIG_PATH) -> None:
                     return
                 time.sleep(0.02)
 
-
 class OpticalImageProcessor:
-    """Zero-allocation LUT + color/sharpness processor for clean real-time studio grading."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -309,6 +348,7 @@ class OpticalImageProcessor:
         self._sat_mat: np.ndarray | None = None
         self._filter_key: tuple[float, float] = (-1.0, -1.0)
         self._filter_kernel: np.ndarray | None = None
+        self.cinema = CinemaColorEngine()
 
     def _get_lut(
         self,
@@ -338,7 +378,6 @@ class OpticalImageProcessor:
             x = np.linspace(0.0, 1.0, 256, dtype=np.float32)
             ev_mul = float(2.0 ** exposure_ev)
             if abs(ev_mul - 1.0) > 1e-4 or abs(gain - 1.0) > 1e-4:
-                # Filmic shoulder prevents harsh highlight clipping when opening virtual aperture/EV.
                 lin = np.power(x, 2.2) * ev_mul * gain
                 lin = lin / (1.0 + 0.18 * np.maximum(0.0, lin - 0.85))
                 x = np.power(np.clip(lin, 0.0, 1.0), 1.0 / 2.2)
@@ -364,7 +403,6 @@ class OpticalImageProcessor:
             return lut
 
     def process(self, bgr: np.ndarray, cfg: dict[str, Any], target_w: int, target_h: int) -> np.ndarray:
-        """Apply geometry, optical LUT/saturation/sharpness, and aspect-accurate target fit."""
         rot = int(cfg.get("rotation", 0))
         if rot == 90:
             bgr = cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
@@ -394,7 +432,6 @@ class OpticalImageProcessor:
         if abs(sat - 1.0) > 1e-2:
             with self._lock:
                 if self._sat_mat is None or abs(self._sat_val - sat) > 1e-3:
-                    # Rec.709 luminance-preserving saturation matrix in BGR space (SIMD uint8 cv2.transform)
                     bw, gw, rw = 0.0722, 0.7152, 0.2126
                     inv = 1.0 - sat
                     self._sat_mat = np.array(
@@ -412,29 +449,14 @@ class OpticalImageProcessor:
         sharp = float(cfg.get("sharpness", 0.0))
         clarity = float(cfg.get("clarity", 0.0))
         if sharp > 0.01 or clarity > 0.01:
-            with self._lock:
-                fkey = (round(sharp, 2), round(clarity, 2))
-                if self._filter_kernel is None or self._filter_key != fkey:
-                    # Unsharp mask micro-contrast + edge kernel
-                    # Combines Laplacian edge enhancement (sharpness) with high-pass texture recovery (clarity)
-                    k = (sharp * 0.30) + (clarity * 0.45)
-                    self._filter_kernel = np.array(
-                        [
-                            [0.0, -k, 0.0],
-                            [-k, 1.0 + 4.0 * k, -k],
-                            [0.0, -k, 0.0],
-                        ],
-                        dtype=np.float32,
-                    )
-                    self._filter_key = fkey
-                kernel = self._filter_kernel
-            bgr = cv2.filter2D(bgr, -1, kernel)
+            bgr = apply_luma_unsharp(bgr, sharp, clarity)
+
+        if self.cinema.is_active(cfg):
+            bgr = self.cinema.process_bgr(bgr, cfg)
 
         return bgr
 
-
 def fit_frame_to_target(bgr: np.ndarray, target_w: int, target_h: int, fit_mode: str = "cover") -> np.ndarray:
-    """Scale source frame cleanly to target canvas using cover crop or letterbox contain."""
     sh, sw = bgr.shape[:2]
     if sw == target_w and sh == target_h:
         return bgr
@@ -451,7 +473,6 @@ def fit_frame_to_target(bgr: np.ndarray, target_w: int, target_h: int, fit_mode:
         canvas[oy : oy + nh, ox : ox + nw] = resized
         return canvas
 
-    # Default 'cover' fills full 16:9 / vertical OBS frame without black bars.
     scale = max(target_w / sw, target_h / sh)
     nw = max(target_w, int(round(sw * scale)))
     nh = max(target_h, int(round(sh * scale)))

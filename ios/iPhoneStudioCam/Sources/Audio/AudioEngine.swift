@@ -11,12 +11,11 @@ public final class AudioEngine {
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
 
-        // Target: 48 kHz stereo 16-bit PCM
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
             if let channelData = buffer.floatChannelData {
                 let frameLength = Int(buffer.frameLength)
-                var pcm16 = Data(count: frameLength * 2 * 2) // 2 channels, 2 bytes per sample
+                var pcm16 = Data(count: frameLength * 2 * 2)
                 pcm16.withUnsafeMutableBytes { ptr in
                     let out = ptr.bindMemory(to: Int16.self)
                     let left = channelData[0]

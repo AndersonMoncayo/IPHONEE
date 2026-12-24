@@ -1,75 +1,63 @@
-# iPhone Studio Camera - Aplicacion iOS
+# iPhone Studio Camera Pro - Aplicacion Nativa iOS
 **Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.**
 
-Este directorio contiene los recursos, utilidades de instalacion y codigo fuente nativo de la aplicacion de camara para iPhone (iOS 15.0 o superior).
+Aplicacion nativa SwiftUI/AVFoundation/VideoToolbox para iPhone (iOS 15.0+, compatible desde chip A11 / iPhone 8 hasta modelos Pro recientes con deteccion dinamica automatica).
 
 ---
 
-## Metodos de Instalacion en el iPhone
+## Que Incluye la Version 3.0 (Cinema Pro On-Device + USB Wire-Compatible)
 
-Tienes 3 opciones para disponer de la camara en tu dispositivo iOS:
-
-### Opcion 1: Descarga Directa desde App Store (Recomendada)
-La forma mas rapida y sin necesidad de certificados de desarrollo:
-1. Abre App Store en tu iPhone.
-2. Busca e instala la aplicacion **Iriun Webcam**:
-   - Enlace oficial: [App Store - Iriun Webcam](https://apps.apple.com/app/iriun-webcam-for-pc-and-mac/id1439303579)
-3. Concede los permisos solicitados de **Camara**, **Microfono** y **Red Local**.
-4. Conecta el cable USB a la computadora. Nuestro motor `iPhoneCam.exe` detectara la conexion en 0.2 segundos e iniciara la transmision automaticamente.
-
----
-
-### Opcion 2: Instalacion Directa de Archivo IPA (Sideloading)
-Si prefieres instalar un archivo `.ipa` sin pasar por la App Store:
-
-#### Herramientas recomendadas:
-- **Sideloadly (Windows/Mac):** Arrastra el archivo `.ipa`, ingresa tu Apple ID y haz clic en Start.
-- **AltStore / TrollStore (iOS):** Carga el archivo `.ipa` directamente en el dispositivo.
-- **CLI USB Directo:** Utiliza el script incluido en este repositorio:
-  ```powershell
-  python ios/install_helper.py --install ruta/a/tu_app.ipa
-  ```
+1. **Grabacion Directa en el Celular (`Sources/Recorder/CinemaRecorder.swift`)**:
+   - Graba con `AVAssetWriter` totalmente desacoplado de la conexion USB (no se corta aunque se desconecte el cable).
+   - Codec **HEVC** de alto bitrate: `4K 60` (`85 Mbps`), `4K 30` (`70 Mbps`), `4K 24` (`60 Mbps`), `1080p 120` (`65 Mbps`), `1080p 60` (`50 Mbps`).
+   - Audio **Linear PCM 48 kHz estereo 16-bit** sin perdida.
+   - Etiquetado de color **Display P3** (`P3_D65`) y deteccion dinamica **10-bit** (`HEVC_Main10_AutoLevel`) cuando el hardware lo soporta, con fallback automatico a **8-bit Main** en iPhone 8 (A11).
+   - Guardado automatico en la fototeca del iPhone (Fotos).
+2. **Captura Fotografica RAW DNG 12-bit + HEIF (`Sources/Camera/CameraEngine.swift`)**:
+   - Usa `AVCapturePhotoOutput` con formato Bayer RAW nativo (`availableRawPhotoPixelFormatTypes`) para editar rango dinamico en Lightroom/Capture One sin el procesado agresivo por defecto de iOS.
+3. **Controles Manuales Estilo Sony Cinema Pro (`Sources/ContentView.swift`)**:
+   - Regla de obturador **180 grados** automatica segun FPS (`1/48`, `1/60`, `1/120`, `1/240`).
+   - Control manual de **ISO**, **Compensacion EV**, **Balance de Blancos en Kelvin + Tint**, **Distancia Focal manual** y **AF Lock**.
+   - Estabilizacion de video con seleccion automatica: `.cinematicExtended` -> `.cinematic` -> `.standard`.
+   - **Modo Blackout (`OLED OFF`)**: apaga visualmente la pantalla con doble toque para despertar, reduciendo calor y consumo mientras graba o transmite por USB.
+   - Telemetria termica en tiempo real (`Nominal`, `Tibio`, `Alto`, `Critico`).
+4. **Stream USB Wire-Compatible (`Sources/Encoder/VideoEncoder.swift` + `Sources/Network/UsbProtocolServer.swift`)**:
+   - Salida **Annex-B (`00 00 00 01`)** real con inyeccion automatica de **VPS/SPS/PPS** en cada keyframe IDR.
+   - **Cero B-frames** (`kVTCompressionPropertyKey_AllowFrameReordering = false`) para latencia minima en PC.
+   - Framing 100% compatible con `engine/webcam_core.py`: cabecera little-endian `(opcode << 24) | total_len` (`0x0A` capacidades, `0x08` video, `0x07` audio PCM, `0x03/0x04` keepalive, `0x09` clock, `0x0B` formato, `0x10` botones hardware, `0x12` enfoque tactil, `0x19` enfoque manual).
 
 ---
 
-### Opcion 3: Compilacion Nativa con Xcode (Proyecto Open Source)
-Para desarrolladores que desean compilar el codigo fuente nativo en macOS:
-1. Abre la carpeta `ios/iPhoneStudioCam` en Xcode.
-2. En la pestana **Signing & Capabilities**, selecciona tu **Team** de desarrollo de Apple (cuenta personal gratuita o de pago).
-3. Conecta tu iPhone por cable USB o Wi-Fi.
-4. Selecciona tu dispositivo como destino y presiona **Cmd + R** (Run).
+## Limites Fisicos Reales del iPhone 8 (A11 Bionic, iOS 16.7.16)
+
+- Sensor fisico: 12 MP 1/3", apertura f/1.8, lente 28 mm eq.
+- Maximos nativos soportados: **4K @ 60 fps**, **1080p @ 240 fps**, color ancho **Display P3**, foto **Bayer RAW DNG 12-bit**.
+- **Apple Log / ProRes / 10-bit 4:2:2**: NO existen en el ASIC del chip A11 (y Blackmagic Camera de App Store exige A12+). En `iPhoneStudioCam` se detectan dinamicamente para activarse automaticamente si instalas la app en un iPhone mas reciente.
 
 ---
 
-## Arquitectura del Protocolo USB (Puerto 4699 / 4697)
+## Como Compilar e Instalar desde Windows (Sin Mac)
 
-La aplicacion iOS se comunica con el motor de escritorio a traves de un canal TCP multiplexado por USB mediante `usbmuxd`:
-
-1. **Handshake Inicial (Opcode 0x0A):**
-   - El cliente iOS anuncia las capacidades del sensor, resoluciones soportadas (480p, 720p, 1080p, 1440p, 4K) y frecuencias de cuadro (24, 30, 60 fps).
-2. **Entrega de Video Acelerado por Hardware (Opcodes 0x01 / 0x02):**
-   - Paquetes de video codificados en tiempo real con Apple VideoToolbox (`VTCompressionSession`) en **HEVC / H.265** o **H.264**.
-   - Cada paquete transporta NAL units directas listas para alimentar el decodificador GPU NVDEC de la PC.
-3. **Flujo de Audio de Estudio (Opcode 0x03):**
-   - Bloques PCM a 48,000 Hz, 16 bits, estereo procedentes del microfono de alta fidelidad.
-4. **Canal Bidireccional de Control de Hardware (Opcode 0x10):**
-   - **Accion 2:** Linterna / Antorcha LED Flash (On/Off).
-   - **Accion 4:** Factor de zoom optico (1.0x - 5.0x).
-   - **Accion 5:** Alternar camara frontal o trasera.
-   - **Accion 6:** Sensibilidad ISO (20 a 3200, o auto).
-   - **Accion 7:** Velocidad de obturacion (Shutter Speed).
-   - **Accion 9:** Balance de blancos (Kelvin 2500K a 9000K, o AWB).
-   - **Accion 14:** Seleccion directa de sensor (Gran Angular, Teleobjetivo, Ultra Gran Angular).
-5. **Enfoque Tactil y Manual (Opcodes 0x12 y 0x19):**
-   - `0x12`: Tap-to-focus con coordenadas de pantalla normalizadas.
-   - `0x19`: Control milimetrico de distancia focal (Macro a Infinito).
+1. **GitHub Actions (IPA sin firma automatico)**:
+   - Sube el repositorio a GitHub y ejecuta el workflow `.github/workflows/build-ios-ipa.yml` (`Build iOS IPA (Unsigned)`).
+   - Descarga el artefacto `iPhoneStudioCam-ipa` (`iPhoneStudioCam.ipa`).
+2. **Sideload en el iPhone**:
+   - Arrastra `iPhoneStudioCam.ipa` en **Sideloadly** (Windows) o **AltStore**, firma con tu Apple ID gratuito e instala por USB.
+   - Alternativa CLI incluida:
+     ```powershell
+     python ios/install_helper.py --install ruta/a/iPhoneStudioCam.ipa
+     ```
+3. **Xcode (en macOS)**:
+   - Instala XcodeGen (`brew install xcodegen`), ejecuta `xcodegen generate` dentro de `ios/iPhoneStudioCam/`, abre `iPhoneStudioCam.xcodeproj`, asigna tu Team y presiona `Cmd + R`.
 
 ---
 
-## Permisos de Seguridad Requeridos (Info.plist)
+## Permisos Requeridos (`Resources/Info.plist`)
 
 | Clave | Proposito |
 | :--- | :--- |
-| `NSCameraUsageDescription` | Permite la captura de video en 4K Ultra HD del sensor. |
-| `NSMicrophoneUsageDescription` | Permite la captura de audio PCM broadcast a 48 kHz. |
-| `NSLocalNetworkUsageDescription` | Necesario para la comunicacion por sockets locales con la PC. |
+| `NSCameraUsageDescription` | Captura de video 4K Display P3 y foto RAW DNG. |
+| `NSMicrophoneUsageDescription` | Captura de audio PCM estereo 48 kHz. |
+| `NSLocalNetworkUsageDescription` | Canal TCP multiplexado por USB (`4699`). |
+| `NSPhotoLibraryAddUsageDescription` | Guardado de videos HEVC Pro y fotos RAW DNG en Fotos. |
+| `NSPhotoLibraryUsageDescription` | Acceso de escritura a la fototeca para clips Cinema Pro. |

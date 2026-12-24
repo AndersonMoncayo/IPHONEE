@@ -77,7 +77,6 @@ def close_launcher():
     if hwnd:
         user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
     time.sleep(1.8)
-    # Limpiar cualquier proceso remanente
     subprocess.run(["taskkill", "/F", "/IM", "iPhoneCam.exe"], capture_output=True)
 
 async def run_benchmark():
@@ -97,9 +96,9 @@ async def run_benchmark():
     if not awake:
         print("\n[ATENCION]: La pantalla del iPhone esta actualmente en CAPTURA NEGRA.")
         print("Por favor presiona el boton Inicio / enciende la pantalla para desbloquear al Inicio.")
-        print("Esperando a que la pantalla se encienda (max 60s)...")
+        print("Esperando a que la pantalla se encienda (max 300s)...")
         t_w = time.perf_counter()
-        while time.perf_counter() - t_w < 60.0:
+        while time.perf_counter() - t_w < 300.0:
             await asyncio.sleep(0.5)
             awake = await is_screen_awake(target.serial)
             if awake:
@@ -109,7 +108,6 @@ async def run_benchmark():
             print("Tiempo de espera agotado. Por favor enciende el iPhone y reintenta.")
             return
 
-    # Asegurar DDI
     try:
         ld = await create_using_usbmux(serial=target.serial)
         await auto_mount(ld)
@@ -121,33 +119,29 @@ async def run_benchmark():
 
     for trial in range(1, 6):
         print(f"\n--- Corrida {trial}/5 ---")
-        # 1. Asegurar app cerrada en iPhone
         print("  1. Asegurando app iriun.usb.webcam cerrada en iPhone...")
         await ensure_app_closed(target)
 
-        # 2. Asegurar exe cerrado y limpiar archivo de latencia
         LATENCY_FILE.unlink(missing_ok=True)
         subprocess.run(["taskkill", "/F", "/IM", "iPhoneCam.exe"], capture_output=True)
         await asyncio.sleep(0.5)
 
-        # 3. Lanzar iPhoneCam.exe
         print(f"  2. Lanzando {EXE_PATH}...")
         t_launch = time.perf_counter()
         proc = subprocess.Popen([EXE_PATH, "--no-elevate"], cwd=str(ROOT_DIR))
 
-        # 4. Esperar primer frame decodificado
         t_first_frame = None
         lat_exe = None
         lat_py = None
-        for _ in range(75): # max 15s
+        for _ in range(75):
             await asyncio.sleep(0.2)
             if LATENCY_FILE.exists():
                 try:
                     txt = LATENCY_FILE.read_text(encoding="utf-8").strip()
                     parts = dict(p.split("=") for p in txt.split())
-                    lat_exe = float(parts.get("exe", 0.0))
+                    lat_exe = float(parts.get("exe", parts.get("python", 0.0)))
                     lat_py = float(parts.get("python", 0.0))
-                    t_first_frame = time.perf_counter() - t_launch
+                    t_first_frame = lat_exe if lat_exe > 0 else (time.perf_counter() - t_launch)
                     break
                 except Exception:
                     pass
@@ -159,7 +153,6 @@ async def run_benchmark():
         else:
             print(f"  FALLO Corrida {trial}: Timeout esperando primer frame tras 15s")
 
-        # 5. Cerrar launcher
         close_launcher()
         await asyncio.sleep(1.0)
 

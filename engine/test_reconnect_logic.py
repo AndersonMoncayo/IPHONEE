@@ -17,10 +17,9 @@ class DummySink:
 def test_manual_reconnect():
     cfg = {"width": 2560, "height": 1440, "fps": 60, "codec": "hevc"}
     state = FrameRelayState(sink=DummySink(), initial_cfg=cfg, qr_url=None)
-    
+
     print("Estado inicial:", state.status_message)
-    
-    # Simular llamada a request_usb_reconnect
+
     print("Disparando request_usb_reconnect()...")
     state.request_usb_reconnect()
     print("Estado tras request_usb_reconnect():", state.status_message)

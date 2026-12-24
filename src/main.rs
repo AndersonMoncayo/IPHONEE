@@ -1,10 +1,5 @@
 #![windows_subsystem = "windows"]
 
-// ==============================================================================
-// iPhone Studio Camera - High Priority Launcher & DirectShow Bridge
-// Engineered & Architected by Moncayo (c) 2026. All Rights Reserved.
-// ==============================================================================
-
 pub const AUTHOR: &str = "Moncayo";
 pub const COPYRIGHT: &str = "Copyright (c) 2026 Moncayo. All Rights Reserved.";
 pub const SIGNATURE: &str = "IPHONE_STUDIO_CAMERA_BY_MONCAYO_PRO_V2";
@@ -98,10 +93,6 @@ fn main() {
     let is_no_gui = args.iter().any(|a| a == "--no-gui");
     let allow_no_elevate = args.iter().any(|a| a == "--no-elevate");
 
-    // En Windows, la creacion de memoria compartida en el namespace del kernel (Global\242C35CFE1974E5AB3C65625F6B417DD)
-    // para el driver DirectShow Iriun Webcam requiere el privilegio SeCreateGlobalPrivilege (token elevado).
-    // Asimismo, kill_previous_instance requiere privilegios de administrador para terminar instancias previas elevadas.
-    // Por ello, en modo GUI interactivo se eleva con 'runas', salvo que se pase explicitamente --no-elevate.
     let is_admin = unsafe { IsUserAnAdmin() } != 0;
     if !is_admin && !is_cli && !allow_no_elevate {
         if let Ok(current_exe) = env::current_exe() {
@@ -236,9 +227,6 @@ fn main() {
     };
     let _ = fs::remove_file(&pid_file);
 
-    // Teardown idempotente garantizado: si el hijo cayo por crash nativo (ej. CUDA segfault o violacion de acceso),
-    // o cierre de consola, el lanzador ejecuta de forma idempotente el cierre de la app en iOS y el bloqueo
-    // unicamente si el hijo no alcanzo a completar su teardown (evitando el teardown doble).
     if !teardown_done_file.exists() {
         let _ = Command::new(&py_exe)
             .arg(&script)

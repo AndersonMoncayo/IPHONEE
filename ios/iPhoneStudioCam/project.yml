@@ -1,0 +1,22 @@
+name: iPhoneStudioCam
+options:
+  bundleIdPrefix: com.studio
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  iPhoneStudioCam:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+    info:
+      path: Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.studio.iphonestudiocam
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"

@@ -25,10 +25,8 @@ async def probe():
             print(f"  [{name}] -> Error capturando: {e}")
             return False
 
-    # Estado inicial
     await check("Estado Inicial")
 
-    # Candidato c: Notificaciones de NotificationProxy
     notifs = [
         "com.apple.itunes-client.syncDidStart",
         "com.apple.springboard.displayStatus",
@@ -49,7 +47,6 @@ async def probe():
         except Exception as e:
             print(f"  Error en {n}: {e}")
 
-    # Candidato b: InstallationProxy lookup
     try:
         ld_i = await create_using_usbmux()
         async with InstallationProxyService(ld_i) as ip:
@@ -60,7 +57,6 @@ async def probe():
     except Exception as e:
         print(f"  Error en InstallationProxy: {e}")
 
-    # Candidato d: AFC listdir
     try:
         ld_a = await create_using_usbmux()
         async with AfcService(ld_a) as afc:
@@ -71,7 +67,6 @@ async def probe():
     except Exception as e:
         print(f"  Error en AFC: {e}")
 
-    # Candidato d: Diagnostics get_battery
     try:
         ld_d = await create_using_usbmux()
         async with DiagnosticsService(ld_d) as diag:

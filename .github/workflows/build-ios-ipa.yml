@@ -1,0 +1,50 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/iPhoneStudioCam/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios/iPhoneStudioCam
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: ios/iPhoneStudioCam
+        run: |
+          xcodebuild \
+            -project iPhoneStudioCam.xcodeproj \
+            -scheme iPhoneStudioCam \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: ios/iPhoneStudioCam
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/iPhoneStudioCam.app Payload/
+          zip -r iPhoneStudioCam.ipa Payload
+          rm -rf Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhoneStudioCam-ipa
+          path: ios/iPhoneStudioCam/iPhoneStudioCam.ipa

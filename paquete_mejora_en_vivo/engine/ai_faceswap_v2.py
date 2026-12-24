@@ -1,23 +1,3 @@
-"""
-ai_faceswap_v2.py - motor de face swap en vivo, version 2.
-
-Misma API publica que ai_faceswap.FaceSwapEngine (is_ready, ensure_models_loaded,
-set_target_face, swap_frame, release, ...) mas:
-  - last_applied  (bool)  -> el llamador anula el JPEG si el cuadro fue modificado
-  - telemetry     (Telemetry) y draw_osd_if_enabled(frame, cfg)
-
-Cambios respecto a la v1 (todos con interruptor en config.json):
-  1. Deteccion por ROI: SCRFD sobre un recorte alrededor de la cara anterior
-     (landmarks mucho mas precisos) + deteccion completa cada N cuadros.
-  2. KpsTracker: One-Euro sobre los 5 landmarks + vencimiento (TTL).
-  3. faceswap_preserve_mouth      -> ahora SI conserva la boca real.
-  4. faceswap_occlusion_protection-> ahora SI usa un ONNX de oclusion (XSeg).
-  5. faceswap_color_match         -> transferencia LAB en el worker.
-  6. Errores del worker visibles (warning limitado), no LOG.debug mudo.
-
-NO probado con insightface/onnxruntime-gpu reales: solo con detector y swapper
-simulados. Mida con el OSD antes de dejarlo en produccion.
-"""
 from __future__ import annotations
 
 import logging
@@ -37,9 +17,7 @@ from swap_quality import (ColorMatcher, FaceOccluder, KpsTracker, Telemetry, ali
 
 LOG = logging.getLogger("DeepFaceIA")
 
-
 def _setup_cuda_environment() -> None:
-    """Igual que la v1: DLLs de CUDA/cuDNN en Windows."""
     if os.name != "nt":
         return
     for p in (r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2\bin\x64",
@@ -63,12 +41,9 @@ def _setup_cuda_environment() -> None:
                 except Exception:
                     pass
 
-
 _setup_cuda_environment()
 
-
 class FaceSwapEngine:
-    """Motor asincrono: el hilo de camara alinea/pega, el worker infiere."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -109,7 +84,6 @@ class FaceSwapEngine:
                                                name="DeepFaceAsyncWorker", daemon=True)
         self._worker_thread.start()
 
-    # ------------------------------------------------------------ propiedades
     @property
     def is_loading(self) -> bool:
         with self._lock:
@@ -135,7 +109,6 @@ class FaceSwapEngine:
             return (self._det_app is not None and self._swapper is not None
                     and self._target_embedding is not None)
 
-    # ----------------------------------------------------------------- utiles
     def _warn(self, key: str, msg: str, exc: Optional[BaseException] = None, every: float = 5.0) -> None:
         now = time.monotonic()
         if now - self._warn_ts.get(key, -1e9) >= every:
@@ -153,7 +126,6 @@ class FaceSwapEngine:
             self._mouth_cache[size] = build_mouth_keep(size)
         return self._mouth_cache[size]
 
-    # ------------------------------------------------------------------ carga
     def ensure_models_loaded(self, cfg: Optional[dict] = None) -> bool:
         cfg = cfg or {}
         with self._lock:
@@ -171,7 +143,6 @@ class FaceSwapEngine:
                 providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
                 swapper_providers: Any = providers
                 if cfg.get("faceswap_trt") or os.environ.get("FACESWAP_TRT") == "1":
-                    # EXPERIMENTAL: requiere el paquete `tensorrt` instalado.
                     cache = str(self._models_dir / "trt_cache")
                     os.makedirs(cache, exist_ok=True)
                     swapper_providers = [
@@ -211,7 +182,6 @@ class FaceSwapEngine:
         return False
 
     def _ensure_occluder(self, path: str) -> None:
-        """Carga el ocluder en segundo plano la primera vez que se pide."""
         with self._lock:
             if self._occluder_loading or (self._occluder is not None and self._occluder_path == path):
                 return
@@ -281,7 +251,6 @@ class FaceSwapEngine:
             LOG.exception("Error al procesar fotografia de identidad: %s", exc)
             return False
 
-    # ----------------------------------------------------------------- worker
     def _async_worker_loop(self) -> None:
         while True:
             try:
@@ -328,7 +297,6 @@ class FaceSwapEngine:
             except Exception as exc:
                 self._warn("worker", "Fallo en el worker de swap", exc)
 
-    # -------------------------------------------------------------- deteccion
     @staticmethod
     def _run_det(det_app: Any, img: np.ndarray, size: int) -> Optional[np.ndarray]:
         model = det_app.det_model
@@ -362,7 +330,6 @@ class FaceSwapEngine:
         kps = self._run_det(det_app, img, det_size)
         return None if kps is None else kps / min(scale, 1.0)
 
-    # --------------------------------------------------------------- camino critico
     def swap_frame(self, frame_bgr: np.ndarray, cfg: dict) -> np.ndarray:
         self.last_applied = False
         if not self.is_ready():

@@ -1,21 +1,3 @@
-"""
-swap_quality.py - bloques de calidad para face swap EN VIVO (NumPy + OpenCV).
-
-Piezas independientes del modelo de swap, cada una con interruptor propio:
-
-  * align_face / aligned_template   alineacion identica a insightface (arcface)
-  * OneEuroFilter / KpsTracker      suavizado de landmarks + vencimiento (TTL)
-  * build_face_alpha                mascara elíptica difusa (igual a la actual)
-  * build_mouth_keep                conserva la BOCA REAL del operador
-  * compose_alpha                   cara * (1-boca) * oclusion
-  * ColorMatcher                    transferencia de color LAB con EMA
-  * paste_back                      pegado afin con alfa por cuadro
-  * FaceOccluder                    envoltorio ONNX para XSeg / occluder
-  * Telemetry                       fps real, caras NUEVAS/s, % repetidas, p95
-
-Sin dependencias de insightface ni de skimage. Probado con datos sintéticos
-(ver test_swap_quality.py); NO probado con modelos reales.
-"""
 from __future__ import annotations
 
 import math
@@ -27,27 +9,18 @@ from typing import Deque, Dict, Optional, Tuple
 import cv2
 import numpy as np
 
-# --------------------------------------------------------------------------
-# Alineacion (misma plantilla y misma estimacion que insightface face_align)
-# --------------------------------------------------------------------------
 _ARCFACE_DST = np.array(
     [
-        [38.2946, 51.6963],  # ojo izquierdo (de la imagen)
-        [73.5318, 51.5014],  # ojo derecho
-        [56.0252, 71.7366],  # nariz
-        [41.5493, 92.3655],  # comisura izquierda
-        [70.7299, 92.2041],  # comisura derecha
+        [38.2946, 51.6963],
+        [73.5318, 51.5014],
+        [56.0252, 71.7366],
+        [41.5493, 92.3655],
+        [70.7299, 92.2041],
     ],
     dtype=np.float32,
 )
 
-
 def aligned_template(size: int) -> np.ndarray:
-    """Plantilla de 5 puntos para un recorte alineado de `size` px.
-
-    Replica insightface.utils.face_align.estimate_norm (modo arcface):
-    multiplos de 112 -> sin desplazamiento; multiplos de 128 -> x + 8*ratio.
-    """
     if size % 112 == 0:
         ratio, diff_x = size / 112.0, 0.0
     else:
@@ -57,9 +30,7 @@ def aligned_template(size: int) -> np.ndarray:
     dst[:, 0] += diff_x
     return dst.astype(np.float32)
 
-
 def estimate_similarity(kps: np.ndarray, size: int) -> np.ndarray:
-    """Matriz afin 2x3 (similitud por minimos cuadrados, Umeyama) kps -> plantilla."""
     src = np.asarray(kps, dtype=np.float64).reshape(5, 2)
     dst = aligned_template(size).astype(np.float64)
     mu_s, mu_d = src.mean(0), dst.mean(0)
@@ -79,22 +50,12 @@ def estimate_similarity(kps: np.ndarray, size: int) -> np.ndarray:
     m[:, 2] = t
     return m.astype(np.float32)
 
-
 def align_face(img: np.ndarray, kps: np.ndarray, size: int) -> Tuple[np.ndarray, np.ndarray]:
     m = estimate_similarity(kps, size)
     crop = cv2.warpAffine(img, m, (size, size), flags=cv2.INTER_LINEAR, borderValue=0)
     return crop, m
 
-
-# --------------------------------------------------------------------------
-# Suavizado temporal
-# --------------------------------------------------------------------------
 class OneEuroFilter:
-    """One Euro Filter (Casiez 2012) para vectores.
-
-    `scale` normaliza la velocidad al tamano de la cara, asi beta no depende de
-    la resolucion: beta se mide en "caras por segundo".
-    """
 
     def __init__(self, min_cutoff: float = 1.5, beta: float = 6.0, d_cutoff: float = 1.0):
         self.min_cutoff = float(min_cutoff)
@@ -128,14 +89,7 @@ class OneEuroFilter:
         self._x, self._dx, self._t = x_hat, dx_hat, t
         return x_hat.copy()
 
-
 class KpsTracker:
-    """Suaviza los 5 landmarks y VENCE el rostro si deja de detectarse.
-
-    - Sin deteccion: mantiene el ultimo valor hasta `ttl_frames` y luego devuelve
-      None (el codigo original nunca vencia: dejaba una cara "fantasma" pegada).
-    - Salto grande (otra persona / falso positivo): reinicia el filtro.
-    """
 
     def __init__(self, ttl_frames: int = 6, min_cutoff: float = 1.5, beta: float = 6.0,
                  d_cutoff: float = 1.0, reset_jump: float = 1.5, smooth: bool = True):
@@ -185,19 +139,8 @@ class KpsTracker:
         self.kps = out.astype(np.float32)
         return self.kps
 
-
-# --------------------------------------------------------------------------
-# Mascaras
-# --------------------------------------------------------------------------
 def build_face_alpha(size: int = 128, radius: float = 0.44, blur: float = 0.242,
                      sigma: float = 0.09375, edge_taper: float = 0.06) -> np.ndarray:
-    """Elipse difusa uint8.
-
-    Con edge_taper=0 es IDENTICA a la mascara actual (31x31, sigma 12). Esa mascara
-    NO llega a 0 en el borde del recorte alineado (queda en ~40 %, por el reflejo del
-    GaussianBlur), lo que deja un borde recto tenue alrededor de la cara pegada.
-    edge_taper > 0 la lleva a 0 en los ultimos edge_taper*size pixeles.
-    """
     mask = np.zeros((size, size), np.uint8)
     axes = (int(size * radius), int(size * radius))
     cv2.ellipse(mask, (size // 2, size // 2), axes, 0, 0, 360, 255, -1)
@@ -211,14 +154,8 @@ def build_face_alpha(size: int = 128, radius: float = 0.44, blur: float = 0.242,
         a = (a.astype(np.float32) * r[:, None] * r[None, :] + 0.5).astype(np.uint8)
     return a
 
-
 def build_mouth_keep(size: int = 128, width_scale: float = 1.45, height_ratio: float = 0.72,
                      feather: float = 0.045) -> np.ndarray:
-    """Mascara float32 [0,1] en espacio alineado: 1 = conservar la boca REAL.
-
-    En espacio alineado la boca esta siempre en el mismo sitio (plantilla), asi
-    que es una elipse fija que se deforma con la misma matriz M del pegado.
-    """
     tpl = aligned_template(size)
     ml, mr = tpl[3], tpl[4]
     cx, cy = (ml + mr) / 2.0
@@ -232,10 +169,8 @@ def build_mouth_keep(size: int = 128, width_scale: float = 1.45, height_ratio: f
     mask = cv2.GaussianBlur(mask, (k, k), sig)
     return mask.astype(np.float32) / 255.0
 
-
 def compose_alpha(face_alpha_u8: np.ndarray, mouth_keep: Optional[np.ndarray] = None,
                   occl_keep: Optional[np.ndarray] = None, mouth_strength: float = 1.0) -> np.ndarray:
-    """alfa final = cara * (1 - fuerza*boca_real) * visible_sin_oclusion  (uint8)."""
     a = face_alpha_u8.astype(np.float32)
     if mouth_keep is not None and mouth_strength > 0:
         a *= 1.0 - float(mouth_strength) * mouth_keep
@@ -243,17 +178,7 @@ def compose_alpha(face_alpha_u8: np.ndarray, mouth_keep: Optional[np.ndarray] = 
         a *= occl_keep
     return np.clip(a, 0, 255).astype(np.uint8)
 
-
-# --------------------------------------------------------------------------
-# Color
-# --------------------------------------------------------------------------
 class ColorMatcher:
-    """Reinhard en LAB sobre la region que de verdad se va a pegar.
-
-    Se calcula en el espacio alineado entre el recorte REAL y el falso del mismo
-    cuadro (dentro del worker, fuera del camino critico) y las estadisticas se
-    suavizan con EMA para que no parpadee.
-    """
 
     def __init__(self, ema: float = 0.6, strength: float = 0.9,
                  gain_clip: Tuple[float, float] = (0.7, 1.4), min_pixels: int = 200):
@@ -284,17 +209,8 @@ class ColorMatcher:
         out_bgr = cv2.cvtColor(out.astype(np.float32), cv2.COLOR_LAB2BGR)
         return np.clip(out_bgr * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
-
-# --------------------------------------------------------------------------
-# Pegado
-# --------------------------------------------------------------------------
 def paste_back(target: np.ndarray, fake: np.ndarray, m: np.ndarray, alpha_u8: np.ndarray,
                opacity: float = 1.0, interp: int = cv2.INTER_LINEAR) -> np.ndarray:
-    """Pega `fake` (alineado) sobre `target` in-place usando la inversa de `m`.
-
-    Una sola warpAffine de 4 canales (BGR + alfa) restringida al bbox de la cara.
-    `alpha_u8` debe tener el mismo tamano que `fake`.
-    """
     h, w = target.shape[:2]
     fh, fw = fake.shape[:2]
     im = cv2.invertAffineTransform(m)
@@ -323,23 +239,11 @@ def paste_back(target: np.ndarray, fake: np.ndarray, m: np.ndarray, alpha_u8: np
                        cv2.multiply(roi, 255 - a3, scale=1.0 / 255.0))
     return target
 
-
-# --------------------------------------------------------------------------
-# Oclusion (XSeg / occluder ONNX)
-# --------------------------------------------------------------------------
 class FaceOccluder:
-    """Envoltorio de un ONNX de oclusion facial (xseg_1/2/3, face_occluder...).
-
-    Devuelve float32 [0,1] del tamano del recorte pedido: 1 = cara visible (se
-    pega), 0 = tapada por mano/producto (se deja el pixel real).
-    Detecta el layout (NHWC/NCHW) y el tamano de entrada del propio modelo.
-    VERIFIQUE la polaridad con una foto con la mano delante: si sale invertida,
-    use invert=True.
-    """
 
     def __init__(self, model_path: str, providers=None, invert: bool = False,
                  blur_sigma: float = 2.0, default_size: int = 256):
-        import onnxruntime as ort  # import local: el modulo sirve sin ORT
+        import onnxruntime as ort
 
         self.sess = ort.InferenceSession(model_path, providers=providers or ["CPUExecutionProvider"])
         inp = self.sess.get_inputs()[0]
@@ -359,7 +263,7 @@ class FaceOccluder:
         x = np.ascontiguousarray(x.astype(np.float16) if self.fp16 else x)
         y = np.asarray(self.sess.run(None, {self.in_name: x})[0], dtype=np.float32)
         y = np.squeeze(y)
-        if y.ndim == 3:  # canales: tomar el primero segun el layout
+        if y.ndim == 3:
             y = y[..., 0] if y.shape[-1] in (1, 2) and self.nhwc else y[0]
         y = np.clip(y, 0.0, 1.0)
         if self.invert:
@@ -370,12 +274,7 @@ class FaceOccluder:
             y = cv2.resize(y, (w, h), interpolation=cv2.INTER_LINEAR)
         return np.clip(y, 0.0, 1.0)
 
-
-# --------------------------------------------------------------------------
-# Telemetria (para dejar de escribir "NO MEDIDO")
-# --------------------------------------------------------------------------
 class Telemetry:
-    """Mide lo que importa en vivo: fps real, caras NUEVAS/s, % repetidas, ms p95."""
 
     def __init__(self, window_s: float = 5.0, keep: int = 1500):
         self.window_s = float(window_s)
@@ -426,7 +325,6 @@ class Telemetry:
             if k in st:
                 parts.append(f"{k} {st[k][0]:.1f}/p95 {st[k][1]:.1f}ms")
         return " | ".join(parts)
-
 
 def draw_osd(frame: np.ndarray, text: str) -> np.ndarray:
     cv2.putText(frame, text, (24, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4, cv2.LINE_AA)

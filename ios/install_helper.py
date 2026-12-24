@@ -12,6 +12,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 try:
     from pymobiledevice3 import usbmux
@@ -23,7 +24,7 @@ except ImportError:
     sys.exit(1)
 
 
-TARGET_BUNDLE_ID = "iriun.usb.webcam"
+TARGET_BUNDLE_IDS = ("com.studio.iphonestudiocam", "iriun.usb.webcam")
 
 
 async def list_connected_devices() -> list[Any]:
@@ -60,19 +61,22 @@ async def inspect_device(serial: str | None = None) -> None:
         print(f"[INFO] Version iOS: {ios_ver}")
 
         ips = InstallationProxyService(ld)
-        apps = await ips.get_apps(bundle_identifiers=[TARGET_BUNDLE_ID])
+        apps = await ips.get_apps(application_type="User", bundle_identifiers=list(TARGET_BUNDLE_IDS))
 
-        if TARGET_BUNDLE_ID in apps:
-            app_info = apps[TARGET_BUNDLE_ID]
-            ver = app_info.get("CFBundleShortVersionString", "N/A")
-            build = app_info.get("CFBundleVersion", "N/A")
-            name = app_info.get("CFBundleDisplayName", "Camara")
-            print(f"[OK] Aplicacion instalada: {name} v{ver} (Build {build})")
-            print(f"[OK] Bundle ID: {TARGET_BUNDLE_ID}")
-            print("[ESTADO] Listo para transmitir a 4K HEVC y OBS Studio.")
+        found = [bid for bid in TARGET_BUNDLE_IDS if bid in apps]
+        if found:
+            for bid in found:
+                app_info = apps[bid]
+                ver = app_info.get("CFBundleShortVersionString", "N/A")
+                build = app_info.get("CFBundleVersion", "N/A")
+                name = app_info.get("CFBundleDisplayName") or app_info.get("CFBundleName") or bid
+                print(f"[OK] Aplicacion instalada: {name} v{ver} (Build {build})")
+                print(f"[OK] Bundle ID: {bid}")
+            print(f"[PRIORIDAD] El motor PC usara automaticamente: {found[0]}")
+            print("[ESTADO] Listo para transmitir a OBS Studio y grabar NVENC.")
         else:
-            print(f"[AVISO] La aplicacion {TARGET_BUNDLE_ID} no esta instalada.")
-            print("Puedes instalarla desde la App Store oficial o mediante:")
+            print(f"[AVISO] No se encontro ninguno de los bundles compatibles: {', '.join(TARGET_BUNDLE_IDS)}")
+            print("Puedes instalar iPhoneStudioCam.ipa con Sideloadly/AltStore o mediante:")
             print("  python ios/install_helper.py --install <ruta_al_archivo.ipa>")
     except Exception as e:
         print(f"[ERROR] Fallo al consultar el dispositivo: {e}")

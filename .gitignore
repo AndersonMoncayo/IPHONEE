@@ -45,10 +45,17 @@ logs/*.log
 logs/*.pid
 !logs/.gitkeep
 
-# Capturas locales de prueba
+# Capturas locales de prueba y grabaciones NVENC
 captures/*.png
 captures/*.jpg
+captures/recordings/
 !captures/.gitkeep
+*.mkv
+*.mp4
+*.ipa
+logs/*.txt
+ios/iPhoneStudioCam/build/
+ios/iPhoneStudioCam/*.xcodeproj/
 
 # IDE y Editores
 .vscode/
